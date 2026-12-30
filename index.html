@@ -102,6 +102,30 @@
       display: block;
       margin: 0 auto;
     }
+
+    /* 簡潔で読みやすい解説ライン */
+    .exp-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .exp-line {
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--text);
+      padding-left: 10px;
+      border-left: 3px solid var(--accent);
+      background: #ffffff;
+      border-radius: 0 6px 6px 0;
+      padding-top: 4px;
+      padding-bottom: 4px;
+      padding-right: 8px;
+    }
+    .exp-note {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-left: 6px;
+    }
   </style>
 </head>
 <body>
@@ -258,15 +282,26 @@
         </div>
       </div>
 
-      <button type="button" id="nextBtn" onclick="goNextQuestion()" class="btn-primary w-full py-4 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
+      <!-- 正解時：1ボタン -->
+      <button type="button" id="nextBtn" onclick="goNextQuestion(false)" class="btn-primary w-full py-4 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
         次の問題へ（Enter）
       </button>
+
+      <!-- 不正解・ギブアップ時：類題か次の問題かを選べる2ボタン -->
+      <div id="wrongNextControls" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button type="button" onclick="goSimilarQuestion()" class="btn-primary w-full py-4 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
+          数値違いの類題に挑戦する
+        </button>
+        <button type="button" onclick="goNextQuestion(false)" class="w-full py-4 px-5 rounded-xl font-semibold text-sm sm:text-base bg-slate-100 hover:bg-slate-200 border transition" style="border-color: var(--border); color: var(--text);">
+          次の問題へ進む（Enter）
+        </button>
+      </div>
     </section>
   </div>
 
   <script>
     /* =====================================================================
-     * 1. DataStore モジュール（全単元対応）
+     * 1. DataStore モジュール（全単元対応・直近セッション履歴保存）
      * ===================================================================== */
     const STORAGE_KEY = "math_warmup_adaptive_v4_full";
 
@@ -286,6 +321,8 @@
       },
       nextQueuedQuestion: null,
       recentPatternIds: [],
+      // 直近の各取り組み（セッション）で扱ったパターンID配列のリスト（例: [["NUM-001", ...], ["TRI-001", ...]]）
+      recentSessions: [],
       logs: []
     };
 
@@ -306,6 +343,7 @@
           base.trackMode = parsed.trackMode || "adaptive";
           base.nextQueuedQuestion = parsed.nextQueuedQuestion || null;
           base.recentPatternIds = Array.isArray(parsed.recentPatternIds) ? parsed.recentPatternIds : [];
+          base.recentSessions = Array.isArray(parsed.recentSessions) ? parsed.recentSessions : [];
           base.logs = Array.isArray(parsed.logs) ? parsed.logs : [];
           return base;
         } catch (e) {
@@ -361,12 +399,55 @@
     };
 
     /* =====================================================================
-     * 3. 動的パラメータ問題生成エンジン（実質：各単元300問以上のバリエーション）
+     * 3. 動的パラメータ問題生成エンジン & 簡潔解説・重複防止ビルダー
      * ===================================================================== */
     function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
     function fmtSign(n) { return n >= 0 ? "+ " + n : "- " + Math.abs(n); }
-    function fmtX(c) { return c === 0 ? "" : (c > 0 ? "+ " + c + "x" : "- " + Math.abs(c) + "x"); }
     function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { let t = b; b = a % b; a = t; } return a; }
+
+    function fmtReducedFraction(num, den) {
+      if (num === 0) return "0";
+      const sign = (num * den < 0) ? "-" : "";
+      const n = Math.abs(num);
+      const d = Math.abs(den);
+      const g = gcd(n, d);
+      const rn = n / g;
+      const rd = d / g;
+      return rd === 1 ? sign + rn : sign + rn + "/" + rd;
+    }
+
+    // 4択の文字列重複を確実に排除するヘルパー
+    function normalizeChoiceText(t) {
+      return String(t).replace(/\s+/g, "");
+    }
+    function ensureUniqueChoices(correctText, distractors, fallbacks) {
+      const seen = new Set();
+      const result = [];
+      seen.add(normalizeChoiceText(correctText));
+      result.push({ text: String(correctText), correct: true });
+
+      const candidates = distractors.concat(fallbacks || []);
+      for (let i = 0; i < candidates.length && result.length < 4; i++) {
+        const item = candidates[i];
+        const key = normalizeChoiceText(item.text);
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push({ text: String(item.text), errorTag: item.errorTag || "" });
+        }
+      }
+      return result;
+    }
+
+    // 簡潔で読みやすい解説ライン生成
+    function buildLines(lines) {
+      return '<div class="exp-lines">' + lines.map(function (ln) {
+        if (typeof ln === "string") {
+          return '<div class="exp-line math-text">' + ln + '</div>';
+        }
+        return '<div class="exp-line"><span class="math-text">' + ln.eq + '</span>' +
+          (ln.note ? '<span class="exp-note">（' + ln.note + '）</span>' : '') + '</div>';
+      }).join("") + '</div>';
+    }
 
     const PATTERN_BANK = [
       // --- 1. 数と式（基本〜応用） ---
@@ -374,20 +455,37 @@
         id: "NUM-001", unit: "数と式", level: 1, difficulty: 25, targetTimeSec: 40,
         conceptTag: "たすき掛け・因数分解",
         generate: function () {
-          const p = randInt(1, 3), r = randInt(1, 4);
-          const q = randInt(1, 2), s = randInt(1, 3);
+          const p = randInt(1, 3), q = randInt(1, 2);
+          const r = randInt(1, 4);
+          let s = randInt(1, 3);
+          while (s === r) s = randInt(1, 4);
           const a = p * q, b = p * s + q * r, c = r * s;
+          const px = (p === 1 ? "" : p) + "x";
+          const qx = (q === 1 ? "" : q) + "x";
+          const ans = "(" + px + " + " + r + ")(" + qx + " + " + s + ")";
+          const ps = p * s, qr = q * r;
+          const choices = ensureUniqueChoices(
+            ans,
+            [
+              { text: "(" + px + " + " + s + ")(" + qx + " + " + r + ")", errorTag: "たすき掛けの掛け合わせる組み合わせが逆になっています。展開してxの係数を確認しましょう。" },
+              { text: "(" + px + " - " + r + ")(" + qx + " - " + s + ")", errorTag: "xの係数も定数項も正なので、両方とも + です。" },
+              { text: "(" + px + " + " + (r + 1) + ")(" + qx + " + " + s + ")", errorTag: "定数項の積が " + c + " になっていません。" }
+            ],
+            [
+              { text: "(" + px + " + " + r + ")(" + qx + " + " + (s + 1) + ")", errorTag: "定数項の積が " + c + " になっていません。" },
+              { text: "(" + px + " + " + (r + 2) + ")(" + qx + " + " + s + ")", errorTag: "展開すると元の式と一致しません。" }
+            ]
+          );
           return {
             question: a + "x² + " + b + "x + " + c + " を因数分解せよ。",
-            answer: "(" + (p===1?"":p) + "x + " + r + ")(" + (q===1?"":q) + "x + " + s + ")",
-            choices: [
-              { text: "(" + (p===1?"":p) + "x + " + r + ")(" + (q===1?"":q) + "x + " + s + ")", correct: true },
-              { text: "(" + (p===1?"":p) + "x + " + s + ")(" + (q===1?"":q) + "x + " + r + ")", errorTag: "たすき掛けの掛け合わせる組み合わせが逆になっています。展開してxの係数を確認しましょう。" },
-              { text: "(" + (p===1?"":p) + "x - " + r + ")(" + (q===1?"":q) + "x - " + s + ")", errorTag: "xの係数も定数項も正なので、両方とも + です。" },
-              { text: "(" + (p===1?"":p) + "x + " + (r+1) + ")(" + (q===1?"":q) + "x + " + s + ")", errorTag: "定数項の積が " + c + " になっていません。" }
-            ],
+            answer: ans,
+            choices: choices,
             hint: "x²の係数 " + a + " と定数項 " + c + " を分けて、斜めに掛けて足すと " + b + " になる組み合わせを探します。",
-            explanation: "展開すると (" + p + "x + " + r + ")(" + q + "x + " + s + ") = " + a + "x² + " + b + "x + " + c + " となります。"
+            explanation: buildLines([
+              { eq: a + " = " + p + "×" + q + "、" + c + " = " + r + "×" + s, note: "縦に掛ける組" },
+              { eq: p + "×" + s + " + " + q + "×" + r + " = " + ps + " + " + qr + " = " + b, note: "斜めの和が x の係数" },
+              { eq: "よって " + ans }
+            ])
           };
         }
       },
@@ -396,18 +494,30 @@
         conceptTag: "対称式の値（偏差値60+向け）",
         generate: function () {
           const s = randInt(3, 6), p = randInt(1, 3);
-          const ans = s * s * s - 3 * p * s;
+          const s3 = s * s * s;
+          const sub = 3 * p * s;
+          const ans = s3 - sub;
+          const choices = ensureUniqueChoices(
+            String(ans),
+            [
+              { text: String(s3), errorTag: "(x+y)³ をそのまま答えてしまっています。3xy(x+y) を引く必要があります。" },
+              { text: String(s3 - p * s), errorTag: "係数 3 を忘れています。x³ + y³ = (x+y)³ - 3xy(x+y) です。" },
+              { text: String(s3 + sub), errorTag: "符号が逆です。移項すると -3xy(x+y) になります。" }
+            ],
+            [
+              { text: String(ans + s), errorTag: "計算を確認しましょう。x³ + y³ = (x+y)³ - 3xy(x+y) です。" }
+            ]
+          );
           return {
             question: "x + y = " + s + ",  xy = " + p + " のとき、x³ + y³ の値を求めよ。",
             answer: String(ans),
-            choices: [
-              { text: String(ans), correct: true },
-              { text: String(s * s * s), errorTag: "(x+y)³ をそのまま答えてしまっています。3xy(x+y) を引く必要があります。" },
-              { text: String(s * s * s - p * s), errorTag: "係数 3 を忘れています。x³ + y³ = (x+y)³ - 3xy(x+y) です。" },
-              { text: String(s * s * s + 3 * p * s), errorTag: "符号が逆です。移項すると -3xy(x+y) になります。" }
-            ],
+            choices: choices,
             hint: "x³ + y³ = (x + y)³ - 3xy(x + y) の恒等式を利用します。",
-            explanation: "x³ + y³ = " + s + "³ - 3・" + p + "・" + s + " = " + (s*s*s) + " - " + (3*p*s) + " = " + ans + " です。"
+            explanation: buildLines([
+              { eq: "x³ + y³ = (x + y)³ - 3xy(x + y)", note: "対称式の公式" },
+              { eq: "= " + s + "³ - 3×" + p + "×" + s },
+              { eq: "= " + s3 + " - " + sub + " = " + ans }
+            ])
           };
         }
       },
@@ -417,20 +527,35 @@
         id: "QUAD-001", unit: "2次関数", level: 2, difficulty: 32, targetTimeSec: 45,
         conceptTag: "平方完成と頂点",
         generate: function () {
-          const h = randInt(-3, 4), k = randInt(-4, 5);
+          const hPool = [-3, -2, -1, 1, 2, 3, 4];
+          const h = hPool[randInt(0, hPool.length - 1)];
+          const k = randInt(-4, 5);
           const b = -2 * h, c = h * h + k;
-          const bStr = b === 0 ? "" : (b > 0 ? "+ " + b + "x " : "- " + Math.abs(b) + "x ");
-          return {
-            question: "2次関数 y = x² " + bStr + fmtSign(c) + " の頂点の座標を求めよ。",
-            answer: "(" + h + ", " + k + ")",
-            choices: [
-              { text: "(" + h + ", " + k + ")", correct: true },
+          const bStr = b > 0 ? "+ " + b + "x " : "- " + Math.abs(b) + "x ";
+          const halfB = b / 2;
+          const halfBSq = halfB * halfB;
+          const innerSign = halfB >= 0 ? "+ " + halfB : "- " + Math.abs(halfB);
+          const choices = ensureUniqueChoices(
+            "(" + h + ", " + k + ")",
+            [
               { text: "(" + (-h) + ", " + k + ")", errorTag: "頂点のx座標の符号が逆です。y = (x - p)² + q のとき頂点は (p, q) です。" },
               { text: "(" + h + ", " + (c + h*h) + ")", errorTag: "平方完成で引くべき " + (h*h) + " を逆に足してしまっています。" },
               { text: "(" + h + ", " + c + ")", errorTag: "定数項 " + c + " から " + (h*h) + " を引き忘れています。" }
             ],
+            [
+              { text: "(" + (-h) + ", " + c + ")", errorTag: "符号と定数項の調整を確認しましょう。" }
+            ]
+          );
+          return {
+            question: "2次関数 y = x² " + bStr + fmtSign(c) + " の頂点の座標を求めよ。",
+            answer: "(" + h + ", " + k + ")",
+            choices: choices,
             hint: "xの係数の半分を使って y = (x - p)² - p² + q の形に変形します。",
-            explanation: "y = (x " + (h >= 0 ? "- " + h : "+ " + Math.abs(h)) + ")² " + fmtSign(k) + " より、頂点は (" + h + ", " + k + ") です。",
+            explanation: buildLines([
+              { eq: "y = (x " + innerSign + ")² - " + halfBSq + " " + fmtSign(c), note: "x の係数 " + b + " の半分 " + halfB + " で平方完成" },
+              { eq: "= (x " + innerSign + ")² " + fmtSign(k) },
+              { eq: "よって 頂点 (" + h + ", " + k + ")", note: "カッコ内の符号を反転" }
+            ]),
             explanationFigure: {
               caption: "頂点 (" + h + ", " + k + ") の放物線",
               content: FigureBuilder.quadVertex(h, k, "arr-qv-" + Math.random().toString(36).slice(2,6))
@@ -444,17 +569,28 @@
         generate: function () {
           const m = randInt(1, 3);
           const kVal = m * m;
+          const choices = ensureUniqueChoices(
+            "k < " + kVal,
+            [
+              { text: "k ≦ " + kVal, errorTag: "「異なる」2つの実数解なので、判別式 D > 0（等号なし）です。" },
+              { text: "k > " + kVal, errorTag: "不等号の向きが逆です。D/4 = " + m + "² - k > 0 を解きます。" },
+              { text: "k < " + (2 * m), errorTag: "m² の計算が抜けています。D/4 = (-m)² - k です。" }
+            ],
+            [
+              { text: "k < " + (kVal + m), errorTag: "D/4 = (-" + m + ")² - k = " + kVal + " - k > 0 を丁寧に計算しましょう。" },
+              { text: "k ≧ " + kVal, errorTag: "不等号の向きと等号の有無の両方を確認しましょう。" }
+            ]
+          );
           return {
             question: "2次方程式 x² - " + (2*m) + "x + k = 0 が異なる2つの実数解をもつとき、定数 k の値の範囲は？",
             answer: "k < " + kVal,
-            choices: [
-              { text: "k < " + kVal, correct: true },
-              { text: "k ≦ " + kVal, errorTag: "「異なる」2つの実数解なので、判別式 D > 0（等号なし）です。" },
-              { text: "k > " + kVal, errorTag: "不等号の向きが逆です。D/4 = " + m + "² - k > 0 を解きます。" },
-              { text: "k < " + (2*m), errorTag: "m² の計算が抜けています。D/4 = (-m)² - k です。" }
-            ],
+            choices: choices,
             hint: "判別式 D/4 = b'² - ac > 0 を立てて k について解きます。",
-            explanation: "D/4 = (-" + m + ")² - 1・k > 0 より " + kVal + " - k > 0、したがって k < " + kVal + " です。"
+            explanation: buildLines([
+              { eq: "D/4 = (-" + m + ")² - 1×k > 0", note: "異なる2つの実数解 ⇔ D/4 > 0" },
+              { eq: kVal + " - k > 0" },
+              { eq: "よって k < " + kVal }
+            ])
           };
         }
       },
@@ -465,23 +601,57 @@
         conceptTag: "有名角の三角関数（弧度法含む）",
         generate: function () {
           const items = [
-            { q: "sin(π/6)", a: "1/2", e: ["√3/2", "1/√2", "√3"], tags: ["cos(π/6)と混同しています。", "sin(π/4)の値です。", "tan(π/3)の値です。"] },
-            { q: "cos(π/3)", a: "1/2", e: ["√3/2", "1/√2", "√3"], tags: ["sin(π/3)と混同しています。", "cos(π/4)の値です。", "tan(π/3)の値です。"] },
-            { q: "sin(2π/3)", a: "√3/2", e: ["-√3/2", "1/2", "-1/2"], tags: ["第2象限なので sin は正です。", "cos の絶対値と混同しています。", "cos(2π/3) の値です。"] },
-            { q: "cos(5π/6)", a: "-√3/2", e: ["√3/2", "-1/2", "1/2"], tags: ["第2象限なので cos は負です。", "sin と cos を混同しています。", "cos(π/3) の値です。"] }
+            {
+              q: "sin(π/6)", a: "1/2",
+              e: ["√3/2", "1/√2", "√3"],
+              tags: ["cos(π/6)と混同しています。", "sin(π/4)の値です。", "tan(π/3)の値です。"],
+              deg: "π/6 = 180°÷6 = 30°",
+              quad: "第1象限なので sin > 0",
+              calc: "sin 30° = 1/2"
+            },
+            {
+              q: "cos(π/3)", a: "1/2",
+              e: ["√3/2", "1/√2", "√3"],
+              tags: ["sin(π/3)と混同しています。", "cos(π/4)の値です。", "tan(π/3)の値です。"],
+              deg: "π/3 = 180°÷3 = 60°",
+              quad: "第1象限なので cos > 0",
+              calc: "cos 60° = 1/2"
+            },
+            {
+              q: "sin(2π/3)", a: "√3/2",
+              e: ["-√3/2", "1/2", "-1/2"],
+              tags: ["第2象限なので sin は正です。", "cos の絶対値と混同しています。", "cos(2π/3) の値です。"],
+              deg: "2π/3 = 120°",
+              quad: "第2象限なので sin > 0（180° - 120° = 60°）",
+              calc: "sin 120° = +sin 60° = √3/2"
+            },
+            {
+              q: "cos(5π/6)", a: "-√3/2",
+              e: ["√3/2", "-1/2", "1/2"],
+              tags: ["第2象限なので cos は負です。", "sin と cos を混同しています。", "cos(π/3) の値です。"],
+              deg: "5π/6 = 150°",
+              quad: "第2象限なので cos < 0（180° - 150° = 30°）",
+              calc: "cos 150° = -cos 30° = -√3/2"
+            }
           ];
           const it = items[randInt(0, items.length - 1)];
-          return {
-            question: it.q + " の値を求めよ。",
-            answer: it.a,
-            choices: [
-              { text: it.a, correct: true },
+          const choices = ensureUniqueChoices(
+            it.a,
+            [
               { text: it.e[0], errorTag: it.tags[0] },
               { text: it.e[1], errorTag: it.tags[1] },
               { text: it.e[2], errorTag: it.tags[2] }
-            ],
+            ]
+          );
+          return {
+            question: it.q + " の値を求めよ。",
+            answer: it.a,
+            choices: choices,
             hint: "単位円上で動径の位置と、x座標(cos)・y座標(sin)の符号を確認しましょう。",
-            explanation: "単位円上で角度の位置を確認すると、" + it.q + " = " + it.a + " となります。"
+            explanation: buildLines([
+              { eq: it.deg, note: it.quad },
+              { eq: it.calc }
+            ])
           };
         }
       },
@@ -490,23 +660,30 @@
         conceptTag: "三角関数の合成・最大値",
         generate: function () {
           const pairs = [
-            { a: 1, b: "√3", r: 2, q: "y = sin θ + √3 cos θ" },
-            { a: "√3", b: 1, r: 2, q: "y = √3 sin θ + cos θ" },
-            { a: 3, b: 4, r: 5, q: "y = 3 sin θ + 4 cos θ" },
-            { a: 5, b: 12, r: 13, q: "y = 5 sin θ + 12 cos θ" }
+            { a: 1, b: "√3", aSq: 1, bSq: 3, sum: 4, r: 2, q: "y = sin θ + √3 cos θ" },
+            { a: "√3", b: 1, aSq: 3, bSq: 1, sum: 4, r: 2, q: "y = √3 sin θ + cos θ" },
+            { a: 3, b: 4, aSq: 9, bSq: 16, sum: 25, r: 5, q: "y = 3 sin θ + 4 cos θ" },
+            { a: 5, b: 12, aSq: 25, bSq: 144, sum: 169, r: 13, q: "y = 5 sin θ + 12 cos θ" }
           ];
           const p = pairs[randInt(0, pairs.length - 1)];
-          return {
-            question: p.q + " の最大値を求めよ（θはすべての実数）。",
-            answer: String(p.r),
-            choices: [
-              { text: String(p.r), correct: true },
+          const choices = ensureUniqueChoices(
+            String(p.r),
+            [
               { text: String(p.r * p.r), errorTag: "合成の係数 r = √(a² + b²) の平方根をとり忘れています。" },
               { text: "1", errorTag: "sin と cos を合成して振幅 r を求める必要があります。" },
               { text: String(-p.r), errorTag: "それは最小値です。求めるのは最大値です。" }
-            ],
+            ]
+          );
+          return {
+            question: p.q + " の最大値を求めよ（θはすべての実数）。",
+            answer: String(p.r),
+            choices: choices,
             hint: "a sin θ + b cos θ = √(a² + b²) sin(θ + α) に合成します。",
-            explanation: "合成すると " + p.r + " sin(θ + α) となるため、最大値は " + p.r + " です。"
+            explanation: buildLines([
+              { eq: "r = √((" + p.a + ")² + (" + p.b + ")²) = √(" + p.aSq + " + " + p.bSq + ") = √" + p.sum + " = " + p.r, note: "合成の振幅" },
+              { eq: "y = " + p.r + " sin(θ + α)", note: "-1 ≦ sin(θ + α) ≦ 1" },
+              { eq: "最大値 " + p.r }
+            ])
           };
         }
       },
@@ -516,20 +693,26 @@
         id: "PROB-001", unit: "場合の数・確率", level: 2, difficulty: 38, targetTimeSec: 45,
         conceptTag: "組み合わせと順列",
         generate: function () {
-          const n = randInt(5, 8), r = 2;
-          const ansC = (n * (n - 1)) / 2;
+          const n = randInt(5, 8);
           const ansP = n * (n - 1);
-          return {
-            question: n + "人の中から代表を2人選ぶとき、選び方は何通りあるか。",
-            answer: ansC + "通り",
-            choices: [
-              { text: ansC + "通り", correct: true },
+          const ansC = ansP / 2;
+          const choices = ensureUniqueChoices(
+            ansC + "通り",
+            [
               { text: ansP + "通り", errorTag: "それは順番を区別する順列 P です。代表を2人選ぶだけなので 2! で割る必要があります。" },
               { text: (n * n) + "通り", errorTag: "同じ人を重複して選ぶことはできません。" },
               { text: (ansC + n) + "通り", errorTag: "組み合わせ C の計算公式 n(n-1)/2 を確認しましょう。" }
-            ],
+            ]
+          );
+          return {
+            question: n + "人の中から代表を2人選ぶとき、選び方は何通りあるか。",
+            answer: ansC + "通り",
+            choices: choices,
             hint: "代表の選び方なので、順番は区別しません（組み合わせ C）。",
-            explanation: n + "C2 = " + n + " × " + (n - 1) + " ÷ 2 = " + ansC + " 通りです。"
+            explanation: buildLines([
+              { eq: n + "C₂ = (" + n + "×" + (n - 1) + ") / (2×1)", note: "順番を区別しない組み合わせ" },
+              { eq: "= " + ansP + " ÷ 2 = " + ansC + "（通り）" }
+            ])
           };
         }
       },
@@ -540,24 +723,31 @@
         conceptTag: "点と直線の距離",
         generate: function () {
           const triples = [
-            { a: 3, b: 4, d: 5 },
-            { a: 5, b: 12, d: 13 },
-            { a: 4, b: 3, d: 5 }
+            { a: 3, b: 4, aSq: 9, bSq: 16, d: 5 },
+            { a: 5, b: 12, aSq: 25, bSq: 144, d: 13 },
+            { a: 4, b: 3, aSq: 16, bSq: 9, d: 5 }
           ];
           const t = triples[randInt(0, triples.length - 1)];
-          const c = t.d * randInt(1, 3);
-          const ans = c / t.d;
+          const mult = randInt(1, 3);
+          const c = t.d * mult;
+          const ans = mult;
+          const choices = ensureUniqueChoices(
+            String(ans),
+            [
+              { text: String(c), errorTag: "分母の √(a² + b²) = " + t.d + " で割り忘れています。" },
+              { text: fmtReducedFraction(c, t.a + t.b), errorTag: "分母は |a| + |b| ではなく √(a² + b²) です。" },
+              { text: String(ans * 2), errorTag: "点と直線の距離公式 d = |ax₀+by₀+c| / √(a²+b²) を確認しましょう。" }
+            ]
+          );
           return {
             question: "原点 (0, 0) と直線 " + t.a + "x + " + t.b + "y - " + c + " = 0 の距離を求めよ。",
             answer: String(ans),
-            choices: [
-              { text: String(ans), correct: true },
-              { text: String(c), errorTag: "分母の √(a² + b²) = " + t.d + " で割り忘れています。" },
-              { text: String(c / (t.a + t.b)), errorTag: "分母は |a| + |b| ではなく √(a² + b²) です。" },
-              { text: String(ans * 2), errorTag: "点と直線の距離公式 d = |ax₀+by₀+c| / √(a²+b²) を確認しましょう。" }
-            ],
+            choices: choices,
             hint: "点と直線の距離公式 d = |ax₀ + by₀ + c| / √(a² + b²) を使います。",
-            explanation: "d = |-" + c + "| / √(" + t.a + "² + " + t.b + "²) = " + c + " / " + t.d + " = " + ans + " です。"
+            explanation: buildLines([
+              { eq: "d = |" + t.a + "×0 + " + t.b + "×0 - " + c + "| / √(" + t.a + "² + " + t.b + "²)", note: "点と直線の距離公式" },
+              { eq: "= " + c + " / √(" + t.aSq + " + " + t.bSq + ") = " + c + " / " + t.d + " = " + ans }
+            ])
           };
         }
       },
@@ -570,17 +760,26 @@
           const b = randInt(2, 5);
           const p = randInt(2, 4);
           const val = Math.pow(b, p);
-          return {
-            question: "log_" + b + " " + val + " の値を求めよ。",
-            answer: String(p),
-            choices: [
-              { text: String(p), correct: true },
-              { text: String(val / b), errorTag: "割り算ではなく、「" + b + " を何乗すると " + val + " になるか」を考えます。" },
+          const choices = ensureUniqueChoices(
+            String(p),
+            [
+              { text: fmtReducedFraction(val, b), errorTag: "割り算ではなく、「" + b + " を何乗すると " + val + " になるか」を考えます。" },
               { text: String(p + 1), errorTag: b + "^" + p + " = " + val + " です。" },
               { text: String(-p), errorTag: "真数が 1 より大きく底も 1 より大きいので、値は正です。" }
             ],
+            [
+              { text: String(p + 2), errorTag: b + "^" + p + " = " + val + " になる指数を求めます。" }
+            ]
+          );
+          return {
+            question: "log_" + b + " " + val + " の値を求めよ。",
+            answer: String(p),
+            choices: choices,
             hint: b + " を何乗すると " + val + " になるかを考えます。",
-            explanation: b + "^" + p + " = " + val + " なので、log_" + b + " " + val + " = " + p + " です。"
+            explanation: buildLines([
+              { eq: "log_" + b + " " + val + " = x ⇔ " + b + "^x = " + val },
+              { eq: b + "^" + p + " = " + val + " なので、x = " + p }
+            ])
           };
         }
       },
@@ -591,20 +790,31 @@
         conceptTag: "1/6公式（偏差値60+の時短テク）",
         generate: function () {
           const a = randInt(0, 2);
-          const diff = 3 * randInt(1, 2); // β - α が 3 または 6 なら整数値
+          const diff = 3 * randInt(1, 2);
           const b = a + diff;
-          const ans = (diff * diff * diff) / 6;
+          const diff3 = diff * diff * diff;
+          const ans = diff3 / 6;
+          const choices = ensureUniqueChoices(
+            String(ans),
+            [
+              { text: String(ans * 2), errorTag: "1/6公式の分母 6 ではなく 3 で割ってしまっています。" },
+              { text: String(-ans), errorTag: "面積は常に正の値です。" },
+              { text: fmtReducedFraction(diff * diff, 2), errorTag: "3乗 (β - α)³ にする必要があります。" }
+            ],
+            [
+              { text: fmtReducedFraction(diff3, 2), errorTag: "1/6公式の分母は 6 です（2 で割るではありません）。" }
+            ]
+          );
           return {
             question: "放物線 y = (x - " + a + ")(x - " + b + ") と x軸 で囲まれた部分の面積 S を求めよ。",
             answer: String(ans),
-            choices: [
-              { text: String(ans), correct: true },
-              { text: String(ans * 2), errorTag: "1/6公式の分母 6 ではなく 3 で割ってしまっています。" },
-              { text: String(-ans), errorTag: "面積は常に正の値です。" },
-              { text: String((diff * diff) / 2), errorTag: "3乗 (β - α)³ にする必要があります。" }
-            ],
+            choices: choices,
             hint: "1/6公式：∫[α→β] -(x-α)(x-β) dx = (β-α)³ / 6 を活用しましょう。",
-            explanation: "1/6公式より、S = (" + b + " - " + a + ")³ / 6 = " + (diff*diff*diff) + " / 6 = " + ans + " です。"
+            explanation: buildLines([
+              { eq: "交点：x = " + a + ", " + b, note: a + " ≦ x ≦ " + b + " でグラフは x軸より下" },
+              { eq: "S = ∫[" + a + "→" + b + "] -(x - " + a + ")(x - " + b + ") dx = (" + b + " - " + a + ")³ / 6", note: "1/6公式" },
+              { eq: "= " + diff + "³ / 6 = " + diff3 + " / 6 = " + ans }
+            ])
           };
         }
       },
@@ -615,19 +825,27 @@
         conceptTag: "等差数列の和",
         generate: function () {
           const a1 = randInt(1, 5), d = randInt(2, 4), n = randInt(8, 12);
-          const an = a1 + (n - 1) * d;
-          const sum = (n * (a1 + an)) / 2;
-          return {
-            question: "初項 " + a1 + "、公差 " + d + " の等差数列の初項から第 " + n + " 項までの和を求めよ。",
-            answer: String(sum),
-            choices: [
-              { text: String(sum), correct: true },
+          const diffProd = (n - 1) * d;
+          const an = a1 + diffProd;
+          const pairSum = a1 + an;
+          const sum = (n * pairSum) / 2;
+          const choices = ensureUniqueChoices(
+            String(sum),
+            [
               { text: String(an), errorTag: "それは第 " + n + " 項の値（末項）です。求めるのは「和」です。" },
               { text: String(sum * 2), errorTag: "和の公式の ÷2 を忘れています。" },
               { text: String(sum - a1), errorTag: "公式 S_n = n(a_1 + a_n) / 2 を確認しましょう。" }
-            ],
+            ]
+          );
+          return {
+            question: "初項 " + a1 + "、公差 " + d + " の等差数列の初項から第 " + n + " 項までの和を求めよ。",
+            answer: String(sum),
+            choices: choices,
             hint: "まず末項 a_" + n + " = a_1 + (" + (n-1) + ")d を求め、S = n(初項 + 末項)/2 を使います。",
-            explanation: "末項は " + a1 + " + " + (n-1) + "×" + d + " = " + an + "。和は " + n + "×(" + a1 + " + " + an + ")/2 = " + sum + " です。"
+            explanation: buildLines([
+              { eq: "末項 a_" + n + " = " + a1 + " + (" + n + "-1)×" + d + " = " + a1 + " + " + diffProd + " = " + an },
+              { eq: "和 S_" + n + " = " + n + "(" + a1 + " + " + an + ") / 2 = " + n + "×" + pairSum + " / 2 = " + sum }
+            ])
           };
         }
       },
@@ -638,19 +856,30 @@
         conceptTag: "ベクトルの内積と垂直条件",
         generate: function () {
           const x1 = randInt(2, 4), y1 = randInt(1, 3), y2 = randInt(2, 4);
-          const ansNum = -(y1 * y2);
-          const ansStr = (ansNum % x1 === 0) ? String(ansNum / x1) : (ansNum + "/" + x1);
+          const prod = y1 * y2;
+          const ansNum = -prod;
+          const ansStr = fmtReducedFraction(ansNum, x1);
+          const oppStr = fmtReducedFraction(-ansNum, x1);
+          const parStr = fmtReducedFraction(x1 * y2, y1);
+          const rawFrac = ansNum + "/" + x1;
+          const reduceLine = (rawFrac !== ansStr) ? (rawFrac + " = " + ansStr) : ansStr;
+          const choices = ensureUniqueChoices(
+            ansStr,
+            [
+              { text: oppStr, errorTag: "符号が逆です。内積 = 0 の移項で符号が変わります。" },
+              { text: parStr, errorTag: "垂直条件は「内積 a・b = 0」です（平行条件と混同しています）。" },
+              { text: "0", errorTag: x1 + "k + " + prod + " = 0 を解きましょう。" }
+            ]
+          );
           return {
             question: "2つのベクトル a = (" + x1 + ", " + y1 + "),  b = (k, " + y2 + ") が垂直になるとき、k の値を求めよ。",
             answer: ansStr,
-            choices: [
-              { text: ansStr, correct: true },
-              { text: String(-ansNum / x1), errorTag: "符号が逆です。内積 = 0 の移項で符号が変わります。" },
-              { text: String(x1 * y2 / y1), errorTag: "垂直条件は「内積 a・b = 0」です（平行条件と混同しています）。" },
-              { text: "0", errorTag: "x1・k + y1・y2 = 0 を解きましょう。" }
-            ],
+            choices: choices,
             hint: "ゼロでない2つのベクトルが垂直 ⇔ 内積 a・b = 0 です。",
-            explanation: x1 + "k + " + (y1 * y2) + " = 0 より k = " + ansStr + " です。"
+            explanation: buildLines([
+              { eq: x1 + "×k + " + y1 + "×" + y2 + " = 0", note: "垂直 ⇔ 内積 a・b = 0" },
+              { eq: x1 + "k = -" + prod + " → k = " + reduceLine }
+            ])
           };
         }
       },
@@ -662,18 +891,26 @@
         generate: function () {
           const a = randInt(2, 6);
           const b = randInt(1, 4);
-          const ans = a + "/" + b;
-          return {
-            question: "lim(n→∞) (" + a + "n² + 3n - 1) / (" + b + "n² + 5) の値を求めよ。",
-            answer: (a % b === 0 ? String(a / b) : ans),
-            choices: [
-              { text: (a % b === 0 ? String(a / b) : ans), correct: true },
+          const rawAns = a + "/" + b;
+          const ans = fmtReducedFraction(a, b);
+          const simplifyLine = (rawAns !== ans) ? (rawAns + " = " + ans) : ans;
+          const choices = ensureUniqueChoices(
+            ans,
+            [
               { text: "0", errorTag: "分母と分子の最高次数が同じ（n²）なので 0 にはなりません。" },
               { text: "∞", errorTag: "最高次の係数比に収束します。" },
               { text: "-1/5", errorTag: "定数項ではなく、最高次数 n² の係数の比を見ます。" }
-            ],
+            ]
+          );
+          return {
+            question: "lim(n→∞) (" + a + "n² + 3n - 1) / (" + b + "n² + 5) の値を求めよ。",
+            answer: ans,
+            choices: choices,
             hint: "分母と分子を n² で割って極限を考えます。",
-            explanation: "分母・分子を n² で割ると (" + a + " + 3/n - 1/n²) / (" + b + " + 5/n²) → " + (a % b === 0 ? a/b : ans) + " です。"
+            explanation: buildLines([
+              { eq: "(" + a + " + 3/n - 1/n²) / (" + b + " + 5/n²)", note: "分母・分子を n² で割る" },
+              { eq: "→ (" + a + " + 0 - 0) / (" + b + " + 0) = " + simplifyLine, note: "n→∞ で 1/n, 1/n²→0" }
+            ])
           };
         }
       }
@@ -682,6 +919,7 @@
     /* =====================================================================
      * 4. アプリ状態・制御ロジック
      * ===================================================================== */
+    const COOLDOWN_SESSIONS = 2; // 直近2回の取り組み（2回目・3回目）で同じ問題を避ける
     let state = DataStore.load();
     let timerInterval = null;
     let remainingSec = 300;
@@ -689,6 +927,12 @@
     let questionStartTime = 0;
     let currentShuffledChoices = [];
     let selectedFeedback = "just";
+    // 1回の取り組み中に一度正解したパターンID（同セッション内での再出題・類題出題を防ぐ）
+    let sessionSolvedPatternIds = new Set();
+    // 今回の取り組みで出題したパターンID（次回以降のクールダウン記録用）
+    let sessionSeenPatternIds = new Set();
+    // 直前に間違えた（またはギブアップした）パターンID（類題ボタン押下時のみ利用）
+    let lastWrongPatternId = null;
 
     function getOverallLevel() {
       const unitNames = Object.keys(state.units);
@@ -771,8 +1015,49 @@
       showView("homeView");
     }
 
+    function recordCurrentSessionPattern(patternId) {
+      sessionSeenPatternIds.add(patternId);
+      if (state.recentSessions.length === 0) {
+        state.recentSessions.push([]);
+      }
+      const activeArr = state.recentSessions[state.recentSessions.length - 1];
+      if (activeArr.indexOf(patternId) === -1) {
+        activeArr.push(patternId);
+        DataStore.save(state);
+      }
+    }
+
+    function getPriorCooldownSet(lookbackCount) {
+      // 末尾は進行中の現在セッションなので、それ以前の lookbackCount 回分を取得
+      const priorSessions = state.recentSessions.slice(0, -1);
+      const targetSessions = lookbackCount > 0 ? priorSessions.slice(-lookbackCount) : [];
+      const set = new Set();
+      targetSessions.forEach(function (arr) {
+        if (Array.isArray(arr)) {
+          arr.forEach(function (id) { set.add(id); });
+        }
+      });
+      return set;
+    }
+
     function startSession(mode) {
       if (timerInterval) clearInterval(timerInterval);
+      sessionSolvedPatternIds.clear();
+      sessionSeenPatternIds.clear();
+      lastWrongPatternId = null;
+      state.nextQueuedQuestion = null;
+
+      // 空の末尾セッションを掃除した上で、新しいセッション配列を末尾に追加
+      state.recentSessions = (state.recentSessions || []).filter(function (arr) {
+        return Array.isArray(arr) && arr.length > 0;
+      });
+      state.recentSessions.push([]);
+      // 直近 (COOLDOWN_SESSIONS + 1) 回分だけ保持（現在進行中1 + 過去COOLDOWN_SESSIONS）
+      if (state.recentSessions.length > COOLDOWN_SESSIONS + 1) {
+        state.recentSessions = state.recentSessions.slice(-(COOLDOWN_SESSIONS + 1));
+      }
+      DataStore.save(state);
+
       if (mode === "warmup") {
         remainingSec = 300;
         updateTimerText();
@@ -788,7 +1073,7 @@
       } else {
         document.getElementById("timerDisplay").textContent = "フリー挑戦中";
       }
-      goNextQuestion();
+      goNextQuestion(false);
     }
 
     function updateTimerText() {
@@ -799,6 +1084,11 @@
 
     function finishSession() {
       if (timerInterval) clearInterval(timerInterval);
+      // 1問も出題せずに終了した空セッションは除去
+      state.recentSessions = (state.recentSessions || []).filter(function (arr) {
+        return Array.isArray(arr) && arr.length > 0;
+      });
+      DataStore.save(state);
       renderHome();
     }
 
@@ -821,12 +1111,10 @@
       };
     }
 
-    function pickNextQuestion() {
-      // 不正解直後は同じパターンの「数値違い類題」を出題
-      if (state.nextQueuedQuestion) {
-        const pat = PATTERN_BANK.find(function (p) { return p.id === state.nextQueuedQuestion; });
-        state.nextQueuedQuestion = null;
-        DataStore.save(state);
+    function pickNextQuestion(targetSimilarPatternId) {
+      // 「数値違いの類題に挑戦する」が選ばれたときのみ類題を出題（今回未正解のもののみ）
+      if (targetSimilarPatternId && !sessionSolvedPatternIds.has(targetSimilarPatternId)) {
+        const pat = PATTERN_BANK.find(function (p) { return p.id === targetSimilarPatternId; });
         if (pat) return buildQuestionFromPattern(pat, true);
       }
 
@@ -836,22 +1124,58 @@
         pool = pool.filter(function (p) { return p.level >= 4; });
       }
 
-      // 直近3問のパターンIDを除外
-      const recent = state.recentPatternIds || [];
-      let filtered = pool.filter(function (p) { return recent.indexOf(p.id) === -1; });
-      if (filtered.length === 0) filtered = pool;
+      // 1. 今回の取り組み中に一度正解したパターンは絶対に出さない
+      pool = pool.filter(function (p) { return !sessionSolvedPatternIds.has(p.id); });
+      if (pool.length === 0) {
+        return null;
+      }
+
+      // 2. まだ今回の取り組みで見ていない問題を優先
+      let unseenThisSession = pool.filter(function (p) { return !sessionSeenPatternIds.has(p.id); });
+      if (unseenThisSession.length === 0) {
+        unseenThisSession = pool;
+      }
+
+      // 3. 直近2回の取り組み（2回目・3回目）で扱った問題を優先的に除外
+      let candidates = [];
+      for (let back = COOLDOWN_SESSIONS; back >= 0; back--) {
+        const cooldown = getPriorCooldownSet(back);
+        const filteredByCooldown = unseenThisSession.filter(function (p) { return !cooldown.has(p.id); });
+        if (filteredByCooldown.length > 0) {
+          candidates = filteredByCooldown;
+          break;
+        }
+      }
+      if (candidates.length === 0) candidates = unseenThisSession;
 
       // 総合レベルに近いパターンを優先しつつランダム選出
       const avg = getOverallLevel();
-      const sorted = filtered.slice().sort(function (a, b) {
+      const sorted = candidates.slice().sort(function (a, b) {
         return Math.abs(a.difficulty - avg) - Math.abs(b.difficulty - avg);
       });
       const chosenPat = sorted[Math.floor(Math.random() * Math.min(4, sorted.length))];
       return buildQuestionFromPattern(chosenPat, false);
     }
 
-    function goNextQuestion() {
-      currentQuestion = pickNextQuestion();
+    function goSimilarQuestion() {
+      const targetId = lastWrongPatternId;
+      lastWrongPatternId = null;
+      goNextQuestion(targetId || false);
+    }
+
+    function goNextQuestion(similarPatternId) {
+      if (!similarPatternId) {
+        lastWrongPatternId = null;
+        state.nextQueuedQuestion = null;
+        DataStore.save(state);
+      }
+      currentQuestion = pickNextQuestion(similarPatternId || null);
+      if (!currentQuestion) {
+        showToast("このモードの全パターンに正解しました！お疲れさまでした。", "info");
+        finishSession();
+        return;
+      }
+      recordCurrentSessionPattern(currentQuestion.patternId);
       questionStartTime = Date.now();
       selectedFeedback = "just";
 
@@ -920,8 +1244,13 @@
         if (state.recentPatternIds.length > 3) state.recentPatternIds.shift();
       }
 
-      if (!isCorrect) {
-        state.nextQueuedQuestion = currentQuestion.patternId;
+      if (isCorrect) {
+        sessionSolvedPatternIds.add(currentQuestion.patternId);
+        lastWrongPatternId = null;
+        state.nextQueuedQuestion = null;
+      } else {
+        lastWrongPatternId = currentQuestion.patternId;
+        state.nextQueuedQuestion = null;
       }
 
       state.logs.push({
@@ -944,7 +1273,7 @@
         errorTagBox.classList.add("hidden");
       } else if (isGiveUp) {
         banner.className = "px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border bg-amber-50 text-amber-900 border-amber-200";
-        banner.textContent = "解説を確認して、次の「数値違い類題」でリベンジしよう";
+        banner.textContent = "解説を確認して、類題でリベンジするか次の問題へ進もう";
         errorTagBox.classList.add("hidden");
       } else {
         banner.className = "px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border bg-red-50 text-red-800 border-red-200";
@@ -959,19 +1288,23 @@
 
       document.getElementById("levelDeltaNote").textContent = changeNote;
       document.getElementById("correctAnswerText").textContent = currentQuestion.answer;
-      document.getElementById("explanationText").textContent = currentQuestion.explanation;
+      document.getElementById("explanationText").innerHTML = currentQuestion.explanation;
       renderFigure(currentQuestion.explanationFigure);
 
       const fastTrack = document.getElementById("fastTrackControls");
       const expBox = document.getElementById("explanationBox");
+      const nextBtn = document.getElementById("nextBtn");
+      const wrongNextControls = document.getElementById("wrongNextControls");
       if (isCorrect) {
         fastTrack.classList.remove("hidden");
         expBox.classList.add("hidden");
-        document.getElementById("nextBtn").textContent = "次の問題へ（Enter）";
+        nextBtn.classList.remove("hidden");
+        wrongNextControls.classList.add("hidden");
       } else {
         fastTrack.classList.add("hidden");
         expBox.classList.remove("hidden");
-        document.getElementById("nextBtn").textContent = "数値違いの類題に挑戦する";
+        nextBtn.classList.add("hidden");
+        wrongNextControls.classList.remove("hidden");
       }
 
       document.querySelectorAll(".feedback-btn").forEach(function (b) {
@@ -1001,7 +1334,7 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !document.getElementById("resultView").classList.contains("hidden")) {
-        e.preventDefault(); goNextQuestion();
+        e.preventDefault(); goNextQuestion(false);
       }
     });
     window.addEventListener("DOMContentLoaded", renderHome);
