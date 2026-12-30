@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>数学ウォームアップ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #1e3a5f;
+      --primary-hover: #152b47;
+      --accent: #2563eb;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .math-text {
+      font-family: "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+      letter-spacing: 0.02em;
+    }
+
+    .choice-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      text-align: left;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 600;
+      transition: all 0.14s ease;
+      cursor: pointer;
+    }
+    .choice-btn:hover {
+      border-color: var(--accent);
+      background: #f8fafc;
+      transform: translateY(-1px);
+    }
+    .choice-btn:active {
+      transform: translateY(0);
+    }
+    .choice-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: var(--primary);
+      font-size: 0.8rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .choice-btn:hover .choice-badge {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .feedback-btn.selected {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    .figure-box svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="max-w-[720px] mx-auto px-4 py-5 pb-14">
+    <!-- ヘッダー（総合レベル＆タイマー常時表示） -->
+    <header class="flex items-center justify-between gap-2 mb-4 flex-wrap">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm" style="background: var(--primary);">数</div>
+        <h1 class="text-lg font-extrabold tracking-tight" style="color: var(--primary);">数学ウォームアップ</h1>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <div id="liveLevelBadge" class="hidden bg-white border px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-sm" style="border-color: var(--border); color: var(--primary);">
+          総合 --
+        </div>
+        <div id="timerDisplay" class="bg-white border px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm" style="border-color: var(--border); color: var(--primary);">
+          待機中
+        </div>
+      </div>
+    </header>
+
+    <!-- 通知バナー（alert/confirm代替） -->
+    <div id="toastBanner" class="hidden mb-4 px-4 py-3 rounded-xl text-sm font-semibold border shadow-sm"></div>
+
+    <!-- ▼ 1. ホーム画面 ▼ -->
+    <section id="homeView" class="card p-5 sm:p-7 space-y-6">
+      <div class="flex items-end justify-between flex-wrap gap-3 pb-4 border-b" style="border-color: var(--border);">
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wide" style="color: var(--muted);">現在の総合レベル</div>
+          <div class="flex items-baseline gap-2 mt-0.5">
+            <span id="overallLevel" class="text-4xl font-extrabold" style="color: var(--primary);">--</span>
+            <span class="text-sm font-semibold" style="color: var(--muted);">/ 100</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div id="totalSolvedText" class="text-xs sm:text-sm font-semibold px-3 py-1 rounded-full bg-slate-100" style="color: var(--text);">
+            解答数: 0問
+          </div>
+        </div>
+      </div>
+
+      <!-- 単元別ステータス一覧 -->
+      <div id="unitStatusList" class="space-y-3.5"></div>
+
+      <!-- モード選択ボタン -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <button type="button" onclick="startSession('warmup')" class="btn-primary w-full py-3.5 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
+          授業ウォームアップ（5分）
+        </button>
+        <button type="button" onclick="startSession('free')" class="w-full py-3.5 px-5 rounded-xl font-semibold text-sm sm:text-base bg-slate-100 hover:bg-slate-200 transition" style="color: var(--text);">
+          フリー挑戦（制限なし）
+        </button>
+      </div>
+
+      <!-- GAS連携ログ・初期化 -->
+      <div class="flex items-center justify-between flex-wrap gap-2 pt-2 border-t text-xs" style="border-color: var(--border);">
+        <button type="button" onclick="toggleLogModal()" class="font-semibold underline underline-offset-2" style="color: var(--accent);">
+          解答ログJSONを確認（GAS連携用）
+        </button>
+        <button type="button" onclick="openResetConfirm()" class="font-medium underline underline-offset-2" style="color: var(--muted);">
+          データを初期化
+        </button>
+      </div>
+
+      <div id="resetConfirmBox" class="hidden p-4 rounded-xl bg-red-50 border border-red-200 space-y-3">
+        <div class="text-xs sm:text-sm font-semibold text-red-900">保存されているレベル・履歴データを初期化しますか？</div>
+        <div class="flex gap-2">
+          <button type="button" onclick="confirmResetData()" class="px-4 py-2 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800 transition">初期化する</button>
+          <button type="button" onclick="closeResetConfirm()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition">キャンセル</button>
+        </div>
+      </div>
+
+      <div id="logPanel" class="hidden space-y-2">
+        <pre id="logJsonText" class="bg-slate-900 text-slate-100 p-3.5 rounded-xl overflow-x-auto text-[11px] max-h-56"></pre>
+      </div>
+    </section>
+
+    <!-- ▼ 2. 問題画面（4択のみ＋単元レベル常時表示） ▼ -->
+    <section id="quizView" class="card p-5 sm:p-7 space-y-5 hidden">
+      <div id="questionMeta" class="flex flex-wrap items-center gap-2 text-xs"></div>
+
+      <div id="questionText" class="text-lg sm:text-xl font-semibold leading-relaxed math-text py-1" style="color: var(--text);"></div>
+
+      <!-- 4択ボタン（シャッフル表示） -->
+      <div id="choicesGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"></div>
+
+      <div class="pt-1">
+        <button type="button" onclick="submitAnswer(true, null)" class="w-full py-3.5 px-5 rounded-xl font-semibold text-sm sm:text-base border bg-white hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900 transition" style="border-color: var(--border); color: var(--text);">
+          答えが出なかった（解説を見る）
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 text-xs">
+        <button type="button" onclick="toggleHint()" class="font-semibold underline underline-offset-2" style="color: var(--accent);">
+          ヒントを見る
+        </button>
+        <button type="button" onclick="finishSession()" class="font-medium underline underline-offset-2" style="color: var(--muted);">
+          終了してホームへ
+        </button>
+      </div>
+
+      <div id="hintBox" class="hidden p-3.5 rounded-lg text-sm border-l-4" style="background: #f8fafc; border-color: var(--accent); color: var(--text);"></div>
+    </section>
+
+    <!-- ▼ 3. 結果・解説画面 ▼ -->
+    <section id="resultView" class="card p-5 sm:p-7 space-y-5 hidden">
+      <div id="resultBanner" class="px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border"></div>
+
+      <div id="errorTagBox" class="hidden px-4 py-3 rounded-xl text-xs sm:text-sm font-medium border bg-red-50 border-red-200 text-red-900"></div>
+
+      <div id="levelDeltaNote" class="px-4 py-3 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 leading-relaxed" style="color: var(--text);"></div>
+
+      <!-- 正解時の高速進行用トグル -->
+      <div id="fastTrackControls" class="hidden">
+        <button type="button" onclick="toggleExplanationInFastMode()" class="text-xs sm:text-sm font-semibold underline underline-offset-2" style="color: var(--accent);">
+          解説と図を見る
+        </button>
+      </div>
+
+      <!-- 解説・SVG図ブロック -->
+      <div id="explanationBox" class="hidden p-4 sm:p-5 rounded-xl border space-y-3" style="background: #f8fafc; border-color: var(--border);">
+        <div class="text-sm font-bold" style="color: var(--primary);">
+          正解：<span id="correctAnswerText" class="math-text text-base ml-1"></span>
+        </div>
+        <div id="explanationText" class="text-sm leading-relaxed" style="color: var(--text);"></div>
+        <div id="figureContainer"></div>
+      </div>
+
+      <!-- 体感難易度フィードバック -->
+      <div class="pt-1 space-y-2">
+        <div class="text-xs font-semibold" style="color: var(--muted);">この問題の体感難易度はどうでしたか？（次回レベルに反映）</div>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" class="feedback-btn py-2.5 px-2 rounded-xl border text-xs sm:text-sm font-semibold bg-white hover:bg-slate-50 transition" style="border-color: var(--border);" data-fb="easy" onclick="selectFeedback('easy')">
+            簡単すぎた
+          </button>
+          <button type="button" class="feedback-btn selected py-2.5 px-2 rounded-xl border text-xs sm:text-sm font-semibold bg-white hover:bg-slate-50 transition" style="border-color: var(--border);" data-fb="just" onclick="selectFeedback('just')">
+            ちょうどいい
+          </button>
+          <button type="button" class="feedback-btn py-2.5 px-2 rounded-xl border text-xs sm:text-sm font-semibold bg-white hover:bg-slate-50 transition" style="border-color: var(--border);" data-fb="hard" onclick="selectFeedback('hard')">
+            難しすぎた
+          </button>
+        </div>
+      </div>
+
+      <button type="button" id="nextBtn" onclick="goNextQuestion()" class="btn-primary w-full py-4 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
+        次の問題へ（Enter）
+      </button>
+    </section>
+  </div>
+
+  <script>
+    /* =====================================================================
+     * 1. DataStore モジュール（GAS + スプレッドシート移行対応）
+     * ===================================================================== */
+    const STORAGE_KEY = "math_warmup_adaptive_v3_1";
+
+    const DEFAULT_STATE = {
+      units: {
+        "2次関数": { level: 35, peak: 35, recentBasic: [], watchStatus: "ok", watchCount: 0 },
+        "三角比": { level: 35, peak: 35, recentBasic: [], watchStatus: "ok", watchCount: 0 },
+        "三角関数": { level: 30, peak: 30, recentBasic: [], watchStatus: "ok", watchCount: 0 },
+        "微分法": { level: 30, peak: 30, recentBasic: [], watchStatus: "ok", watchCount: 0 },
+        "指数関数": { level: 30, peak: 30, recentBasic: [], watchStatus: "ok", watchCount: 0 }
+      },
+      nextQueuedQuestionId: null,
+      recentQuestionIds: [],
+      logs: []
+    };
+
+    function cloneObj(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    const DataStore = {
+      load: function () {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return cloneObj(DEFAULT_STATE);
+          const parsed = JSON.parse(raw);
+          const base = cloneObj(DEFAULT_STATE);
+          if (parsed && parsed.units) {
+            Object.keys(base.units).forEach(function (k) {
+              if (parsed.units[k]) {
+                base.units[k] = Object.assign({}, base.units[k], parsed.units[k]);
+              }
+            });
+          }
+          base.nextQueuedQuestionId = parsed.nextQueuedQuestionId || null;
+          base.recentQuestionIds = Array.isArray(parsed.recentQuestionIds) ? parsed.recentQuestionIds : [];
+          base.logs = Array.isArray(parsed.logs) ? parsed.logs : [];
+          return base;
+        } catch (e) {
+          return cloneObj(DEFAULT_STATE);
+        }
+      },
+      save: function (st) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
+          // GAS移行時は google.script.run.saveUserState(st) 等に差し替え
+        } catch (e) {
+          // ストレージ制限時は無視
+        }
+      },
+      reset: function () {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {
+          // 無視
+        }
+        return cloneObj(DEFAULT_STATE);
+      }
+    };
+
+    /* =====================================================================
+     * 2. 精密SVG図ジェネレーター（実座標変換 tx(x), ty(y) と実関数プロット）
+     * ===================================================================== */
+    const FigureBuilder = {
+      arrowDef: function (id) {
+        return '<defs><marker id="' + id + '" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">' +
+          '<path d="M0,0 L6,3 L0,6 Z" fill="#64748b"/></marker></defs>';
+      },
+
+      samplePath: function (fn, xMin, xMax, steps, tx, ty) {
+        let d = "";
+        for (let i = 0; i <= steps; i++) {
+          const x = xMin + ((xMax - xMin) * i) / steps;
+          const y = fn(x);
+          const px = tx(x).toFixed(2);
+          const py = ty(y).toFixed(2);
+          d += (i === 0 ? "M " : " L ") + px + " " + py;
+        }
+        return d;
+      },
+
+      quadVertex: function (h, k, markerId) {
+        const W = 280, H = 200, pad = 24;
+        const xMin = -0.8, xMax = h + 3.2;
+        const yMin = -1.0, yMax = k + 5.2;
+        const tx = function (x) { return pad + ((x - xMin) / (xMax - xMin)) * (W - pad * 2); };
+        const ty = function (y) { return H - pad - ((y - yMin) / (yMax - yMin)) * (H - pad * 2); };
+
+        const fn = function (x) { return (x - h) * (x - h) + k; };
+        const pMin = h - Math.sqrt(yMax - k);
+        const pMax = h + Math.sqrt(yMax - k);
+        const pathD = this.samplePath(fn, pMin, pMax, 80, tx, ty);
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(0) + '" x2="' + tx(xMax) + '" y2="' + ty(0) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<line x1="' + tx(0) + '" y1="' + ty(yMin) + '" x2="' + tx(0) + '" y2="' + ty(yMax) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<text x="' + (tx(xMax) - 6) + '" y="' + (ty(0) + 14) + '" font-size="11" fill="#475569">x</text>' +
+          '<text x="' + (tx(0) - 13) + '" y="' + (ty(yMax) + 6) + '" font-size="11" fill="#475569">y</text>' +
+          '<text x="' + (tx(0) - 12) + '" y="' + (ty(0) + 13) + '" font-size="10" fill="#64748b">O</text>' +
+          '<line x1="' + tx(h) + '" y1="' + ty(0) + '" x2="' + tx(h) + '" y2="' + ty(k) + '" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1.2"/>' +
+          '<line x1="' + tx(0) + '" y1="' + ty(k) + '" x2="' + tx(h) + '" y2="' + ty(k) + '" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1.2"/>' +
+          '<path d="' + pathD + '" fill="none" stroke="#1e3a5f" stroke-width="2.4" stroke-linejoin="round"/>' +
+          '<circle cx="' + tx(h) + '" cy="' + ty(k) + '" r="4.5" fill="#2563eb"/>' +
+          '<text x="' + tx(h) + '" y="' + (ty(0) + 15) + '" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#475569">' + h + '</text>' +
+          '<text x="' + (tx(0) - 9) + '" y="' + (ty(k) + 4) + '" text-anchor="end" font-size="10.5" font-weight="bold" fill="#475569">' + k + '</text>' +
+          '<text x="' + (tx(h) + 10) + '" y="' + (ty(k) + 16) + '" font-size="11" font-weight="bold" fill="#1e3a5f">頂点 (' + h + ', ' + k + ')</text>' +
+          '</svg>';
+      },
+
+      quadInequality: function (r1, r2, markerId) {
+        const W = 280, H = 190, pad = 24;
+        const mid = (r1 + r2) / 2;
+        const yVert = (mid - r1) * (mid - r2);
+        const xMin = r1 - 1.5, xMax = r2 + 1.5;
+        const yMin = yVert - 1.2, yMax = 3.2;
+        const tx = function (x) { return pad + ((x - xMin) / (xMax - xMin)) * (W - pad * 2); };
+        const ty = function (y) { return H - pad - ((y - yMin) / (yMax - yMin)) * (H - pad * 2); };
+
+        const fn = function (x) { return (x - r1) * (x - r2); };
+        const halfSpan = Math.sqrt(yMax - yVert);
+        const pathD = this.samplePath(fn, Math.max(xMin, mid - halfSpan), Math.min(xMax, mid + halfSpan), 80, tx, ty);
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(0) + '" x2="' + tx(xMax) + '" y2="' + ty(0) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<text x="' + (tx(xMax) - 6) + '" y="' + (ty(0) + 14) + '" font-size="11" fill="#475569">x</text>' +
+          '<line x1="' + tx(r1) + '" y1="' + ty(0) + '" x2="' + tx(r2) + '" y2="' + ty(0) + '" stroke="#2563eb" stroke-width="4.5" stroke-linecap="round"/>' +
+          '<path d="' + pathD + '" fill="none" stroke="#1e3a5f" stroke-width="2.3"/>' +
+          '<circle cx="' + tx(r1) + '" cy="' + ty(0) + '" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2.2"/>' +
+          '<circle cx="' + tx(r2) + '" cy="' + ty(0) + '" r="4.5" fill="#ffffff" stroke="#2563eb" stroke-width="2.2"/>' +
+          '<text x="' + (tx(r1) - 10) + '" y="' + (ty(0) + 18) + '" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a5f">' + r1 + '</text>' +
+          '<text x="' + (tx(r2) + 10) + '" y="' + (ty(0) + 18) + '" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a5f">' + r2 + '</text>' +
+          '<text x="' + tx(mid) + '" y="' + (ty(0) - 10) + '" text-anchor="middle" font-size="11" font-weight="bold" fill="#2563eb">' + r1 + ' &lt; x &lt; ' + r2 + '</text>' +
+          '</svg>';
+      },
+
+      rightTriangle60: function (highlightSide) {
+        const W = 250, H = 190, unit = 62;
+        const base = unit * 1;
+        const height = unit * Math.sqrt(3);
+        const xA = 75, yA = 158;
+        const xB = xA + base, yB = yA;
+        const xC = xB, yC = yB - height;
+        const adjColor = highlightSide === "adj" ? "#2563eb" : "#1e3a5f";
+        const oppColor = highlightSide === "opp" ? "#2563eb" : "#1e3a5f";
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          '<polygon points="' + xA + ',' + yA + ' ' + xB + ',' + yB + ' ' + xC + ',' + yC + '" fill="#eff6ff" stroke="#1e3a5f" stroke-width="2.2" stroke-linejoin="round"/>' +
+          '<rect x="' + (xB - 12) + '" y="' + (yB - 12) + '" width="12" height="12" fill="none" stroke="#1e3a5f" stroke-width="1.3"/>' +
+          '<path d="M ' + (xA + 20) + ' ' + yA + ' A 20 20 0 0 0 ' + (xA + 10) + ' ' + (yA - 17.3).toFixed(1) + '" fill="none" stroke="#2563eb" stroke-width="1.5"/>' +
+          '<text x="' + (xA + 24) + '" y="' + (yA - 7) + '" font-size="11" font-weight="bold" fill="#2563eb">60°</text>' +
+          '<text x="' + (xC - 26) + '" y="' + (yC + 34) + '" font-size="10.5" fill="#475569">30°</text>' +
+          '<text x="' + ((xA + xB) / 2) + '" y="' + (yA + 19) + '" text-anchor="middle" font-size="13" font-weight="bold" fill="' + adjColor + '">1</text>' +
+          '<text x="' + (xB + 12) + '" y="' + ((yB + yC) / 2 + 4) + '" font-size="13" font-weight="bold" fill="' + oppColor + '">√3</text>' +
+          '<text x="' + ((xA + xC) / 2 - 14) + '" y="' + ((yA + yC) / 2 - 4) + '" text-anchor="end" font-size="13" font-weight="bold" fill="#1e3a5f">2</text>' +
+          '</svg>';
+      },
+
+      unitCircle: function (mode, value, label1, rad1, label2, rad2, markerId) {
+        const W = 260, H = 220, cx = 130, cy = 110, r = 74;
+        const x1 = cx + r * Math.cos(rad1), y1 = cy - r * Math.sin(rad1);
+        const x2 = cx + r * Math.cos(rad2), y2 = cy - r * Math.sin(rad2);
+
+        const guideLine = mode === "sin"
+          ? '<line x1="' + (cx - r - 18) + '" y1="' + (cy - r * value) + '" x2="' + (cx + r + 18) + '" y2="' + (cy - r * value) + '" stroke="#2563eb" stroke-dasharray="4 3" stroke-width="1.5"/>' +
+            '<text x="' + (cx + 6) + '" y="' + (cy - r * value - 5) + '" font-size="10.5" font-weight="bold" fill="#2563eb">y = 1/2</text>'
+          : '<line x1="' + (cx + r * value) + '" y1="' + (cy - r - 16) + '" x2="' + (cx + r * value) + '" y2="' + (cy + r + 16) + '" stroke="#2563eb" stroke-dasharray="4 3" stroke-width="1.5"/>' +
+            '<text x="' + (cx + r * value + 5) + '" y="' + (cy + 14) + '" font-size="10.5" font-weight="bold" fill="#2563eb">x = 1/2</text>';
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + (cx - r - 28) + '" y1="' + cy + '" x2="' + (cx + r + 28) + '" y2="' + cy + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<line x1="' + cx + '" y1="' + (cy + r + 24) + '" x2="' + cx + '" y2="' + (cy - r - 24) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#1e3a5f" stroke-width="2.1"/>' +
+          guideLine +
+          '<line x1="' + cx + '" y1="' + cy + '" x2="' + x1.toFixed(1) + '" y2="' + y1.toFixed(1) + '" stroke="#2563eb" stroke-width="2"/>' +
+          '<line x1="' + cx + '" y1="' + cy + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#94a3b8" stroke-width="1.6"/>' +
+          '<circle cx="' + x1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="4.8" fill="#2563eb"/>' +
+          '<circle cx="' + x2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="4" fill="#64748b"/>' +
+          '<text x="' + (cx + (x1 - cx) * 1.25).toFixed(1) + '" y="' + (cy + (y1 - cy) * 1.25 + 4).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e3a5f">' + label1 + '</text>' +
+          '<text x="' + (cx + (x2 - cx) * 1.27).toFixed(1) + '" y="' + (cy + (y2 - cy) * 1.27 + 4).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#475569">' + label2 + '</text>' +
+          '</svg>';
+      },
+
+      cubicExtremum: function (sign, markerId) {
+        const W = 280, H = 200, pad = 24;
+        const xMin = -2.4, xMax = 2.4, yMin = -3.6, yMax = 3.6;
+        const tx = function (x) { return pad + ((x - xMin) / (xMax - xMin)) * (W - pad * 2); };
+        const ty = function (y) { return H - pad - ((y - yMin) / (yMax - yMin)) * (H - pad * 2); };
+
+        const fn = function (x) { return sign * (x * x * x - 3 * x); };
+        const pathD = this.samplePath(fn, -2.08, 2.08, 90, tx, ty);
+        const yM1 = fn(-1), yP1 = fn(1);
+        const labelM1 = sign === 1 ? "極大 (-1, 2)" : "極小 (-1, -2)";
+        const labelP1 = sign === 1 ? "極小 (1, -2)" : "極大 (1, 2)";
+        const yOffM1 = sign === 1 ? -11 : 18;
+        const yOffP1 = sign === 1 ? 18 : -11;
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(0) + '" x2="' + tx(xMax) + '" y2="' + ty(0) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<line x1="' + tx(0) + '" y1="' + ty(yMin) + '" x2="' + tx(0) + '" y2="' + ty(yMax) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<text x="' + (tx(xMax) - 6) + '" y="' + (ty(0) + 14) + '" font-size="11" fill="#475569">x</text>' +
+          '<text x="' + (tx(0) - 13) + '" y="' + (ty(yMax) + 6) + '" font-size="11" fill="#475569">y</text>' +
+          '<path d="' + pathD + '" fill="none" stroke="#1e3a5f" stroke-width="2.4"/>' +
+          '<line x1="' + tx(-1) + '" y1="' + ty(0) + '" x2="' + tx(-1) + '" y2="' + ty(yM1) + '" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1.1"/>' +
+          '<line x1="' + tx(1) + '" y1="' + ty(0) + '" x2="' + tx(1) + '" y2="' + ty(yP1) + '" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1.1"/>' +
+          '<circle cx="' + tx(-1) + '" cy="' + ty(yM1) + '" r="4.6" fill="#2563eb"/>' +
+          '<circle cx="' + tx(1) + '" cy="' + ty(yP1) + '" r="4" fill="#64748b"/>' +
+          '<text x="' + tx(-1) + '" y="' + (ty(yM1) + yOffM1) + '" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#2563eb">' + labelM1 + '</text>' +
+          '<text x="' + tx(1) + '" y="' + (ty(yP1) + yOffP1) + '" text-anchor="middle" font-size="10" fill="#475569">' + labelP1 + '</text>' +
+          '</svg>';
+      },
+
+      expFunction: function (base, targetX, targetY, targetYLabel, markerId) {
+        const W = 280, H = 195, pad = 24;
+        const xMin = -1.6, xMax = base > 1 ? 3.8 : 3.4;
+        const yMin = -0.35, yMax = base > 1 ? 10.5 : 2.3;
+        const tx = function (x) { return pad + ((x - xMin) / (xMax - xMin)) * (W - pad * 2); };
+        const ty = function (y) { return H - pad - ((y - yMin) / (yMax - yMin)) * (H - pad * 2); };
+
+        const fn = function (x) { return Math.pow(base, x); };
+        const pMin = base > 1 ? -1.5 : -1.1;
+        const pMax = base > 1 ? 3.35 : 3.2;
+        const pathD = this.samplePath(fn, pMin, pMax, 80, tx, ty);
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(0) + '" x2="' + tx(xMax) + '" y2="' + ty(0) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<line x1="' + tx(0) + '" y1="' + ty(yMin) + '" x2="' + tx(0) + '" y2="' + ty(yMax) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<text x="' + (tx(xMax) - 6) + '" y="' + (ty(0) + 14) + '" font-size="11" fill="#475569">x</text>' +
+          '<text x="' + (tx(0) - 13) + '" y="' + (ty(yMax) + 6) + '" font-size="11" fill="#475569">y</text>' +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(targetY) + '" x2="' + tx(targetX) + '" y2="' + ty(targetY) + '" stroke="#2563eb" stroke-dasharray="4 3" stroke-width="1.3"/>' +
+          '<line x1="' + tx(targetX) + '" y1="' + ty(0) + '" x2="' + tx(targetX) + '" y2="' + ty(targetY) + '" stroke="#2563eb" stroke-dasharray="4 3" stroke-width="1.3"/>' +
+          '<path d="' + pathD + '" fill="none" stroke="#1e3a5f" stroke-width="2.4"/>' +
+          '<circle cx="' + tx(0) + '" cy="' + ty(1) + '" r="3.2" fill="#475569"/>' +
+          '<circle cx="' + tx(targetX) + '" cy="' + ty(targetY) + '" r="4.6" fill="#2563eb"/>' +
+          '<text x="' + (tx(0) - 8) + '" y="' + (ty(1) + 4) + '" text-anchor="end" font-size="10" fill="#475569">1</text>' +
+          '<text x="' + (tx(0) - 8) + '" y="' + (ty(targetY) + 4) + '" text-anchor="end" font-size="10" font-weight="bold" fill="#2563eb">' + targetYLabel + '</text>' +
+          '<text x="' + tx(targetX) + '" y="' + (ty(0) + 15) + '" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1e3a5f">x=' + targetX + '</text>' +
+          '</svg>';
+      },
+
+      fusionParabola: function (markerId) {
+        const W = 280, H = 195, pad = 24;
+        const xMin = -1.7, xMax = 2.6, yMin = -2.8, yMax = 2.9;
+        const tx = function (x) { return pad + ((x - xMin) / (xMax - xMin)) * (W - pad * 2); };
+        const ty = function (y) { return H - pad - ((y - yMin) / (yMax - yMin)) * (H - pad * 2); };
+
+        const fn = function (t) { return -(t - 1) * (t - 1) + 2; };
+        const fullD = this.samplePath(fn, -1.18, 2.4, 80, tx, ty);
+        const domainD = this.samplePath(fn, -1, 1, 50, tx, ty);
+
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+          this.arrowDef(markerId) +
+          '<line x1="' + tx(xMin) + '" y1="' + ty(0) + '" x2="' + tx(xMax) + '" y2="' + ty(0) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<line x1="' + tx(0) + '" y1="' + ty(yMin) + '" x2="' + tx(0) + '" y2="' + ty(yMax) + '" stroke="#64748b" stroke-width="1.2" marker-end="url(#' + markerId + ')"/>' +
+          '<text x="' + (tx(xMax) - 6) + '" y="' + (ty(0) + 14) + '" font-size="11" fill="#475569">t</text>' +
+          '<text x="' + (tx(0) - 13) + '" y="' + (ty(yMax) + 6) + '" font-size="11" fill="#475569">y</text>' +
+          '<path d="' + fullD + '" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3"/>' +
+          '<path d="' + domainD + '" fill="none" stroke="#1e3a5f" stroke-width="2.9" stroke-linecap="round"/>' +
+          '<line x1="' + tx(-1) + '" y1="' + ty(0) + '" x2="' + tx(-1) + '" y2="' + ty(-2) + '" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1.1"/>' +
+          '<line x1="' + tx(1) + '" y1="' + ty(0) + '" x2="' + tx(1) + '" y2="' + ty(2) + '" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1.1"/>' +
+          '<circle cx="' + tx(-1) + '" cy="' + ty(-2) + '" r="3.8" fill="#64748b"/>' +
+          '<circle cx="' + tx(1) + '" cy="' + ty(2) + '" r="4.8" fill="#2563eb"/>' +
+          '<text x="' + tx(-1) + '" y="' + (ty(0) - 7) + '" text-anchor="middle" font-size="10.5" fill="#475569">-1</text>' +
+          '<text x="' + tx(1) + '" y="' + (ty(0) + 15) + '" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#475569">1</text>' +
+          '<text x="' + (tx(1) + 9) + '" y="' + (ty(2) - 4) + '" font-size="10.5" font-weight="bold" fill="#1e3a5f">最大 (1, 2)</text>' +
+          '</svg>';
+      }
+    };
+
+    /* =====================================================================
+     * 3. 問題データ（4択・誤答errorTag・類題・実座標SVG図つき）
+     * ===================================================================== */
+    const QUESTIONS = [
+      {
+        id: "M1-QUAD-001",
+        units: [{ name: "2次関数", weight: 1.0 }],
+        level: 1,
+        difficulty: 18,
+        targetTimeSec: 45,
+        conceptTag: "平方完成（基本）",
+        similarId: "M1-QUAD-001-S",
+        question: "2次関数 y = x² - 4x + 7 を平方完成したときの頂点の座標を求めよ。",
+        answer: "(2, 3)",
+        choices: [
+          { text: "(2, 3)", correct: true },
+          { text: "(-2, 3)", errorTag: "頂点のx座標の符号が逆です。y = (x - p)² + q のとき頂点は (p, q) になります。" },
+          { text: "(2, 11)", errorTag: "平方完成で引くべき 2² = 4 を、逆に足してしまっています。" },
+          { text: "(2, 7)", errorTag: "y切片の +7 をそのまま残してしまい、(-2)² を引くのを忘れています。" }
+        ],
+        hint: "xの係数 -4 の半分は -2。y = (x - 2)² - 4 + 7 と変形します。",
+        explanation: "y = (x - 2)² - 4 + 7 = (x - 2)² + 3 より、頂点の座標は (2, 3) です。下に凸の放物線になります。",
+        explanationFigure: {
+          caption: "y = x² - 4x + 7 のグラフ（頂点 (2, 3)）",
+          content: FigureBuilder.quadVertex(2, 3, "arr-q1")
+        }
+      },
+      {
+        id: "M1-QUAD-001-S",
+        isSimilar: true,
+        units: [{ name: "2次関数", weight: 1.0 }],
+        level: 1,
+        difficulty: 18,
+        targetTimeSec: 45,
+        conceptTag: "平方完成（基本）",
+        question: "【類題】2次関数 y = x² - 6x + 10 の頂点の座標を求めよ。",
+        answer: "(3, 1)",
+        choices: [
+          { text: "(3, 1)", correct: true },
+          { text: "(-3, 1)", errorTag: "頂点のx座標の符号が逆になっています。" },
+          { text: "(3, 19)", errorTag: "平方完成で引くべき 3² = 9 を足してしまっています。" },
+          { text: "(3, 4)", errorTag: "3² = 9 を引くところを、3×2 = 6 と計算してしまっています。" }
+        ],
+        hint: "xの係数 -6 の半分は -3。y = (x - 3)² - 9 + 10 です。",
+        explanation: "y = (x - 3)² - 9 + 10 = (x - 3)² + 1 より、頂点の座標は (3, 1) です。",
+        explanationFigure: {
+          caption: "y = x² - 6x + 10 のグラフ（頂点 (3, 1)）",
+          content: FigureBuilder.quadVertex(3, 1, "arr-q1s")
+        }
+      },
+      {
+        id: "M1-QUAD-002",
+        units: [{ name: "2次関数", weight: 1.0 }],
+        level: 2,
+        difficulty: 34,
+        targetTimeSec: 60,
+        conceptTag: "2次不等式とグラフ",
+        similarId: "M1-QUAD-002-S",
+        question: "2次不等式 x² - 4x + 3 < 0 を解け。",
+        answer: "1 < x < 3",
+        choices: [
+          { text: "1 < x < 3", correct: true },
+          { text: "x < 1,  3 < x", errorTag: "不等号の向きが逆です。y < 0 はグラフが「x軸より下」にある内側の範囲です。" },
+          { text: "-3 < x < -1", errorTag: "(x - 1)(x - 3) = 0 の解の符号が逆になっています。" },
+          { text: "1 ≦ x ≦ 3", errorTag: "問題に等号が付いていないので、端点 1 と 3 は含みません。" }
+        ],
+        hint: "左辺を因数分解すると (x - 1)(x - 3) < 0。グラフが x軸 より下にある範囲を探します。",
+        explanation: "y = (x - 1)(x - 3) のグラフは下に凸で、x = 1, 3 で x軸 と交わります。y < 0（x軸より下）となる範囲は 1 < x < 3 です。",
+        explanationFigure: {
+          caption: "y = x² - 4x + 3 が x軸 より下（y < 0）になる範囲",
+          content: FigureBuilder.quadInequality(1, 3, "arr-q2")
+        }
+      },
+      {
+        id: "M1-QUAD-002-S",
+        isSimilar: true,
+        units: [{ name: "2次関数", weight: 1.0 }],
+        level: 2,
+        difficulty: 34,
+        targetTimeSec: 60,
+        conceptTag: "2次不等式とグラフ",
+        question: "【類題】2次不等式 x² - 5x + 4 < 0 を解け。",
+        answer: "1 < x < 4",
+        choices: [
+          { text: "1 < x < 4", correct: true },
+          { text: "x < 1,  4 < x", errorTag: "不等号の向きが逆です。x軸より下の範囲を選びます。" },
+          { text: "-4 < x < -1", errorTag: "因数分解後の解の符号が逆です。" },
+          { text: "1 ≦ x ≦ 4", errorTag: "等号を含まない < の不等式です。" }
+        ],
+        hint: "左辺を因数分解すると (x - 1)(x - 4) < 0 です。",
+        explanation: "y = (x - 1)(x - 4) が x軸 より下にある範囲なので、1 < x < 4 です。",
+        explanationFigure: {
+          caption: "y = x² - 5x + 4 が x軸 より下（y < 0）になる範囲",
+          content: FigureBuilder.quadInequality(1, 4, "arr-q2s")
+        }
+      },
+      {
+        id: "M1-TRIG-001",
+        units: [{ name: "三角比", weight: 1.0 }],
+        level: 2,
+        difficulty: 32,
+        targetTimeSec: 45,
+        conceptTag: "有名角の三角比",
+        similarId: "M1-TRIG-001-S",
+        question: "sin 60° の値を答えよ。",
+        answer: "√3/2",
+        choices: [
+          { text: "√3/2", correct: true },
+          { text: "1/2", errorTag: "それは cos 60°（または sin 30°）の値です。sin と cos を取り違えています。" },
+          { text: "√3", errorTag: "それは tan 60° の値です。" },
+          { text: "1/√2", errorTag: "それは sin 45° の値です。" }
+        ],
+        hint: "30°・60°・90°の直角三角形の辺の比は 1 : √3 : 2 です。",
+        explanation: "斜辺を2、60°の対辺を√3とすると、sin 60° = (対辺)/(斜辺) = √3/2 です。",
+        explanationFigure: {
+          caption: "30°・60°・90° の直角三角形（辺の比 1 : √3 : 2）",
+          content: FigureBuilder.rightTriangle60("opp")
+        }
+      },
+      {
+        id: "M1-TRIG-001-S",
+        isSimilar: true,
+        units: [{ name: "三角比", weight: 1.0 }],
+        level: 2,
+        difficulty: 32,
+        targetTimeSec: 45,
+        conceptTag: "有名角の三角比",
+        question: "【類題】cos 60° の値を答えよ。",
+        answer: "1/2",
+        choices: [
+          { text: "1/2", correct: true },
+          { text: "√3/2", errorTag: "それは sin 60°（または cos 30°）の値です。" },
+          { text: "1/√3", errorTag: "それは tan 30° の値です。" },
+          { text: "1/√2", errorTag: "それは cos 45° の値です。" }
+        ],
+        hint: "斜辺2に対して、60°に接している底辺は1です。",
+        explanation: "cos 60° = (底辺)/(斜辺) = 1/2 です。",
+        explanationFigure: {
+          caption: "30°・60°・90° の直角三角形（辺の比 1 : √3 : 2）",
+          content: FigureBuilder.rightTriangle60("adj")
+        }
+      },
+      {
+        id: "M2-TRI-001",
+        units: [{ name: "三角関数", weight: 1.0 }],
+        level: 3,
+        difficulty: 55,
+        targetTimeSec: 65,
+        conceptTag: "単位円と三角方程式",
+        similarId: "M2-TRI-001-S",
+        question: "0 ≦ θ < 2π のとき、sin θ = 1/2 を満たす最小の θ を弧度法で答えよ。",
+        answer: "π/6",
+        choices: [
+          { text: "π/6", correct: true },
+          { text: "π/3", errorTag: "π/3（60°）のとき sin は √3/2 です。cos θ = 1/2 と混同しています。" },
+          { text: "π/4", errorTag: "π/4（45°）のとき sin は √2/2（1/√2）です。" },
+          { text: "5π/6", errorTag: "5π/6 も解ですが、最小の θ（第1象限側）は π/6 です。" }
+        ],
+        hint: "単位円上で y座標 が 1/2 になる点（第1象限と第2象限）を考えます。",
+        explanation: "単位円上で y = 1/2 となる点は θ = π/6, 5π/6 です。最小の θ は π/6 です。",
+        explanationFigure: {
+          caption: "単位円と y = sin θ = 1/2 の交点",
+          content: FigureBuilder.unitCircle("sin", 0.5, "π/6", Math.PI / 6, "5π/6", (5 * Math.PI) / 6, "arr-t1")
+        }
+      },
+      {
+        id: "M2-TRI-001-S",
+        isSimilar: true,
+        units: [{ name: "三角関数", weight: 1.0 }],
+        level: 3,
+        difficulty: 55,
+        targetTimeSec: 65,
+        conceptTag: "単位円と三角方程式",
+        question: "【類題】0 ≦ θ < 2π のとき、cos θ = 1/2 を満たす最小の θ を弧度法で答えよ。",
+        answer: "π/3",
+        choices: [
+          { text: "π/3", correct: true },
+          { text: "π/6", errorTag: "π/6（30°）のとき cos は √3/2 です。sin θ = 1/2 と混同しています。" },
+          { text: "5π/3", errorTag: "5π/3 も解ですが、最小の θ は π/3 です。" },
+          { text: "π/4", errorTag: "π/4（45°）のとき cos は √2/2 です。" }
+        ],
+        hint: "単位円上で x座標 が 1/2 になる角を考えます。",
+        explanation: "単位円上で x = 1/2 となる点は θ = π/3, 5π/3 です。最小の θ は π/3 です。",
+        explanationFigure: {
+          caption: "単位円と x = cos θ = 1/2 の交点",
+          content: FigureBuilder.unitCircle("cos", 0.5, "π/3", Math.PI / 3, "5π/3", (5 * Math.PI) / 3, "arr-t1s")
+        }
+      },
+      {
+        id: "M2-DIFF-001",
+        units: [{ name: "微分法", weight: 1.0 }],
+        level: 3,
+        difficulty: 58,
+        targetTimeSec: 90,
+        conceptTag: "導関数の符号と極値",
+        similarId: "M2-DIFF-001-S",
+        question: "関数 f(x) = x³ - 3x の極大値を求めよ。",
+        answer: "2",
+        choices: [
+          { text: "2", correct: true },
+          { text: "-2", errorTag: "それは x = 1 での極小値です。極大値と極小値を取り違えています。" },
+          { text: "-1", errorTag: "それは極大となる「x座標」です。求めるのは y の値 f(-1) です。" },
+          { text: "0", errorTag: "f'(x) = 0 になる x ではなく、極大値そのもの f(-1) を計算します。" }
+        ],
+        hint: "まず f'(x) = 3x² - 3 = 3(x + 1)(x - 1) を解き、増減表をイメージします。",
+        explanation: "f'(x) = 0 となるのは x = -1, 1。f'(x) の符号が + から - に変わる x = -1 で極大となり、極大値は f(-1) = -1 + 3 = 2 です。",
+        explanationFigure: {
+          caption: "y = x³ - 3x のグラフ（極大 (-1, 2)・極小 (1, -2)）",
+          content: FigureBuilder.cubicExtremum(1, "arr-d1")
+        }
+      },
+      {
+        id: "M2-DIFF-001-S",
+        isSimilar: true,
+        units: [{ name: "微分法", weight: 1.0 }],
+        level: 3,
+        difficulty: 58,
+        targetTimeSec: 90,
+        conceptTag: "導関数の符号と極値",
+        question: "【類題】関数 f(x) = -x³ + 3x の極小値を求めよ。",
+        answer: "-2",
+        choices: [
+          { text: "-2", correct: true },
+          { text: "2", errorTag: "それは x = 1 での極大値です。極大と極小が逆になっています。" },
+          { text: "-1", errorTag: "それは極小となる「x座標」です。f(-1) の値を求めます。" },
+          { text: "1", errorTag: "x = 1 は極大になるx座標です。" }
+        ],
+        hint: "f'(x) = -3x² + 3 = -3(x + 1)(x - 1)。符号が - から + に変わる点を調べます。",
+        explanation: "x = -1 で符号が - から + に変わるため極小となり、極小値は f(-1) = 1 - 3 = -2 です。",
+        explanationFigure: {
+          caption: "y = -x³ + 3x のグラフ（極小 (-1, -2)・極大 (1, 2)）",
+          content: FigureBuilder.cubicExtremum(-1, "arr-d1s")
+        }
+      },
+      {
+        id: "M2-EXP-001",
+        units: [{ name: "指数関数", weight: 1.0 }],
+        level: 2,
+        difficulty: 34,
+        targetTimeSec: 50,
+        conceptTag: "指数関数の単調性",
+        similarId: "M2-EXP-001-S",
+        question: "不等式 2^x < 8 を解け。",
+        answer: "x < 3",
+        choices: [
+          { text: "x < 3", correct: true },
+          { text: "x > 3", errorTag: "底 2 は 1 より大きいため、不等号の向きは変わりません。" },
+          { text: "x < 4", errorTag: "2 × 4 = 8 と混同しています。2³ = 8 です。" },
+          { text: "x ≦ 3", errorTag: "元の式に等号が付いていないので x < 3 です。" }
+        ],
+        hint: "8 = 2³ と底を 2 にそろえます。底が 1 より大きいとき、不等号の向きはどうなるでしょうか？",
+        explanation: "8 = 2³ より 2^x < 2³。底 2 は 1 より大きい（単調増加）ので、指数どうしの不等号の向きは変わらず x < 3 です。",
+        explanationFigure: {
+          caption: "y = 2^x のグラフ（底 2 > 1 で右上がり）",
+          content: FigureBuilder.expFunction(2, 3, 8, "8", "arr-e1")
+        }
+      },
+      {
+        id: "M2-EXP-001-S",
+        isSimilar: true,
+        units: [{ name: "指数関数", weight: 1.0 }],
+        level: 2,
+        difficulty: 34,
+        targetTimeSec: 50,
+        conceptTag: "指数関数の単調性",
+        question: "【類題】不等式 (1/2)^x < 1/4 を解け。",
+        answer: "x > 2",
+        choices: [
+          { text: "x > 2", correct: true },
+          { text: "x < 2", errorTag: "底 1/2 は 0 < a < 1（単調減少）なので、不等号の向きが逆になります。" },
+          { text: "x > -2", errorTag: "(1/2)² = 1/4 であり、指数の符号は正の 2 です。" },
+          { text: "x < -2", errorTag: "指数の符号と不等号の向きを確認しましょう。" }
+        ],
+        hint: "1/4 = (1/2)² と底をそろえます。底が 0 < a < 1 のときは不等号の向きが逆になります。",
+        explanation: "(1/2)^x < (1/2)²。底 1/2 は 1 より小さい（単調減少）ため、不等号の向きが逆になり x > 2 です。",
+        explanationFigure: {
+          caption: "y = (1/2)^x のグラフ（0 < 底 < 1 で右下がり）",
+          content: FigureBuilder.expFunction(0.5, 2, 0.25, "1/4", "arr-e1s")
+        }
+      },
+      {
+        id: "M2-FUSION-001",
+        units: [
+          { name: "三角関数", weight: 0.6 },
+          { name: "2次関数", weight: 0.4 }
+        ],
+        level: 4,
+        difficulty: 76,
+        targetTimeSec: 120,
+        conceptTag: "置き換えによる2次関数への帰着",
+        question: "【融合例題】0 ≦ θ < 2π のとき、y = sin²θ + 2cosθ の最大値を求めよ。",
+        answer: "2",
+        choices: [
+          { text: "2", correct: true },
+          { text: "3", errorTag: "sin²θ = 1 と cosθ = 1 を同時に最大とみなすことはできません（cosθ = 1 のとき sinθ = 0）。" },
+          { text: "1", errorTag: "定数項の +1 だけを見てしまっています。y = -(t - 1)² + 2 の頂点を確認しましょう。" },
+          { text: "-2", errorTag: "それは t = -1 のときの最小値です。求めるのは最大値です。" }
+        ],
+        hint: "sin²θ = 1 - cos²θ と変形し、t = cosθ（-1 ≦ t ≦ 1）と置くと2次関数の最大・最小問題になります。",
+        explanation: "y = (1 - cos²θ) + 2cosθ = -cos²θ + 2cosθ + 1。t = cosθ (-1 ≦ t ≦ 1) とおくと y = -(t - 1)² + 2。したがって t = 1 のとき最大値 2 です。",
+        explanationFigure: {
+          caption: "t = cosθ (-1 ≦ t ≦ 1) における y = -(t-1)² + 2",
+          content: FigureBuilder.fusionParabola("arr-f1")
+        }
+      }
+    ];
+
+    /* =====================================================================
+     * 4. アプリ状態と制御ロジック
+     * ===================================================================== */
+    let state = DataStore.load();
+    let timerInterval = null;
+    let remainingSec = 300;
+    let currentQuestion = null;
+    let questionStartTime = 0;
+    let currentShuffledChoices = [];
+    let selectedFeedback = "just";
+
+    function getOverallLevel() {
+      const unitNames = Object.keys(state.units);
+      return Math.round(unitNames.reduce(function (s, n) { return s + state.units[n].level; }, 0) / unitNames.length);
+    }
+
+    function updateHeaderLevel(show) {
+      const el = document.getElementById("liveLevelBadge");
+      el.textContent = "総合 Lv." + getOverallLevel();
+      el.classList.toggle("hidden", !show);
+    }
+
+    function showView(id) {
+      ["homeView", "quizView", "resultView"].forEach(function (v) {
+        document.getElementById(v).classList.toggle("hidden", v !== id);
+      });
+      updateHeaderLevel(id !== "homeView");
+    }
+
+    function showToast(message, type) {
+      const el = document.getElementById("toastBanner");
+      el.textContent = message;
+      el.className = "mb-4 px-4 py-3 rounded-xl text-sm font-semibold border shadow-sm " +
+        (type === "warn" ? "bg-amber-50 text-amber-900 border-amber-200" : "bg-blue-50 text-blue-900 border-blue-200");
+      el.classList.remove("hidden");
+      setTimeout(function () { el.classList.add("hidden"); }, 4000);
+    }
+
+    function shuffleArray(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = a[i];
+        a[i] = a[j];
+        a[j] = tmp;
+      }
+      return a;
+    }
+
+    function renderHome() {
+      const unitNames = Object.keys(state.units);
+      document.getElementById("overallLevel").textContent = getOverallLevel();
+      document.getElementById("totalSolvedText").textContent = "解答数: " + state.logs.length + "問";
+
+      const list = document.getElementById("unitStatusList");
+      list.innerHTML = unitNames.map(function (name) {
+        const u = state.units[name];
+        let badge = "";
+        if (u.watchStatus === "alert") {
+          badge = '<span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">定着低下：確認推奨</span>';
+        } else if (u.watchStatus === "watch") {
+          badge = '<span class="ml-2 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">経過観察</span>';
+        }
+        return '<div class="space-y-1.5">' +
+          '<div class="flex items-center justify-between text-sm">' +
+          '<span class="font-semibold">' + name + badge + '</span>' +
+          '<span><strong style="color: var(--primary);">' + u.level + '</strong> <span class="text-xs" style="color: var(--muted);">/ 100</span></span>' +
+          '</div>' +
+          '<div class="h-2.5 bg-slate-200 rounded-full overflow-hidden">' +
+          '<div class="h-full rounded-full transition-all duration-300" style="width:' + u.level + '%; background: var(--primary);"></div>' +
+          '</div></div>';
+      }).join("");
+
+      document.getElementById("timerDisplay").textContent = "待機中";
+      document.getElementById("resetConfirmBox").classList.add("hidden");
+      showView("homeView");
+    }
+
+    function startSession(mode) {
+      if (timerInterval) clearInterval(timerInterval);
+      if (mode === "warmup") {
+        remainingSec = 300;
+        updateTimerText();
+        timerInterval = setInterval(function () {
+          remainingSec--;
+          updateTimerText();
+          if (remainingSec <= 0) {
+            clearInterval(timerInterval);
+            showToast("5分が経過しました。お疲れさまでした！", "warn");
+            finishSession();
+          }
+        }, 1000);
+      } else {
+        document.getElementById("timerDisplay").textContent = "フリー挑戦中";
+      }
+      goNextQuestion();
+    }
+
+    function updateTimerText() {
+      const m = Math.floor(remainingSec / 60);
+      const s = String(remainingSec % 60).padStart(2, "0");
+      document.getElementById("timerDisplay").textContent = "残り " + m + ":" + s;
+    }
+
+    function finishSession() {
+      if (timerInterval) clearInterval(timerInterval);
+      renderHome();
+    }
+
+    function pickNextQuestion() {
+      // 1. 不正解・ギブアップ直後の類題キューを最優先（重複除外の例外）
+      if (state.nextQueuedQuestionId) {
+        const sim = QUESTIONS.find(function (q) { return q.id === state.nextQueuedQuestionId; });
+        state.nextQueuedQuestionId = null;
+        DataStore.save(state);
+        if (sim) return sim;
+      }
+
+      // 2. 通常出題プールから直近3問（recentQuestionIds）を除外
+      const allNormal = QUESTIONS.filter(function (q) { return !q.isSimilar; });
+      const recent = Array.isArray(state.recentQuestionIds) ? state.recentQuestionIds : [];
+      let pool = allNormal.filter(function (q) { return recent.indexOf(q.id) === -1; });
+      if (pool.length === 0) {
+        pool = allNormal;
+      }
+
+      // 3. 定着低下（alert）の単元があれば基礎問題を優先（ただし直近除外後のpoolから選ぶ）
+      const alertUnit = Object.keys(state.units).find(function (u) {
+        return state.units[u].watchStatus === "alert";
+      });
+      if (alertUnit) {
+        const basicQ = pool.find(function (q) {
+          return q.units.some(function (x) { return x.name === alertUnit; }) && q.level <= 2;
+        });
+        if (basicQ) return basicQ;
+      }
+
+      // 4. 総合レベルに近い問題からランダム選出
+      const avg = getOverallLevel();
+      const sorted = pool.slice().sort(function (a, b) {
+        return Math.abs(a.difficulty - avg) - Math.abs(b.difficulty - avg);
+      });
+      return sorted[Math.floor(Math.random() * Math.min(3, sorted.length))];
+    }
+
+    function goNextQuestion() {
+      currentQuestion = pickNextQuestion();
+      questionStartTime = Date.now();
+      selectedFeedback = "just";
+
+      const unitLabels = currentQuestion.units.map(function (u) {
+        const lv = state.units[u.name] ? state.units[u.name].level : "--";
+        return currentQuestion.units.length > 1
+          ? u.name + " " + Math.round(u.weight * 100) + "% (Lv." + lv + ")"
+          : u.name + " (Lv." + lv + ")";
+      }).join(" × ");
+
+      document.getElementById("questionMeta").innerHTML =
+        (currentQuestion.isSimilar ? '<span class="px-2.5 py-1 rounded-full font-bold bg-amber-100 text-amber-900">類題チャレンジ</span>' : "") +
+        '<span class="px-2.5 py-1 rounded-full font-semibold bg-blue-50 text-blue-700">' + unitLabels + '</span>' +
+        '<span class="px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600">難易度 Lv.' + currentQuestion.level + ' (目標 ' + currentQuestion.targetTimeSec + '秒)</span>' +
+        '<span class="text-slate-500">' + currentQuestion.conceptTag + '</span>';
+
+      document.getElementById("questionText").textContent = currentQuestion.question;
+
+      const labels = ["A", "B", "C", "D"];
+      currentShuffledChoices = shuffleArray(currentQuestion.choices);
+      document.getElementById("choicesGrid").innerHTML = currentShuffledChoices.map(function (c, idx) {
+        return '<button type="button" class="choice-btn" onclick="submitAnswer(false, ' + idx + ')">' +
+          '<span class="choice-badge">' + labels[idx] + '</span>' +
+          '<span class="math-text">' + c.text + '</span>' +
+          '</button>';
+      }).join("");
+
+      const hintBox = document.getElementById("hintBox");
+      hintBox.classList.add("hidden");
+      hintBox.textContent = currentQuestion.hint || "";
+      showView("quizView");
+    }
+
+    function toggleHint() {
+      document.getElementById("hintBox").classList.toggle("hidden");
+    }
+
+    function renderFigure(fig) {
+      const container = document.getElementById("figureContainer");
+      if (!fig) {
+        container.innerHTML = "";
+        return;
+      }
+      container.innerHTML = '<div class="figure-box mt-3 p-3 bg-white border rounded-xl text-center" style="border-color: var(--border);">' +
+        fig.content +
+        (fig.caption ? '<div class="text-xs mt-1.5" style="color: var(--muted);">' + fig.caption + '</div>' : '') +
+        '</div>';
+    }
+
+    function submitAnswer(isGiveUp, choiceIndex) {
+      const elapsedSec = Math.max(1, Math.round((Date.now() - questionStartTime) / 1000));
+      const chosen = (!isGiveUp && choiceIndex !== null && currentShuffledChoices[choiceIndex])
+        ? currentShuffledChoices[choiceIndex]
+        : null;
+      const isCorrect = !isGiveUp && Boolean(chosen && chosen.correct);
+      const timeRatio = elapsedSec / currentQuestion.targetTimeSec;
+      const changes = [];
+
+      currentQuestion.units.forEach(function (entry) {
+        const name = entry.name;
+        const weight = entry.weight;
+        const u = state.units[name];
+        const expected = 1 / (1 + Math.pow(10, (currentQuestion.difficulty - u.level) / 25));
+        const perf = isCorrect
+          ? (timeRatio <= 0.65 ? 1.15 : timeRatio <= 1.25 ? 1.0 : 0.85)
+          : 0;
+        const K = (u.watchStatus === "alert" && isCorrect) ? 18 : 12;
+        let delta = Math.round(K * (perf - expected) * weight);
+
+        if (currentQuestion.difficulty <= 35) {
+          u.recentBasic.push(isCorrect ? 1 : 0);
+          if (u.recentBasic.length > 5) u.recentBasic.shift();
+        }
+        const basicRate = u.recentBasic.length
+          ? u.recentBasic.reduce(function (a, b) { return a + b; }, 0) / u.recentBasic.length
+          : 1;
+
+        if (!isCorrect || timeRatio > 1.8) {
+          u.watchCount += 1;
+          if (u.watchCount >= 2) {
+            u.watchStatus = "alert";
+          } else {
+            u.watchStatus = "watch";
+            if (!isCorrect && delta < -2) delta = -2;
+          }
+        } else {
+          u.watchCount = 0;
+          u.watchStatus = "ok";
+        }
+
+        const before = u.level;
+        let after = Math.max(0, Math.min(100, before + delta));
+        if (basicRate < 0.7 && after > 60) after = 60;
+        u.level = after;
+        if (after > u.peak) u.peak = after;
+
+        const dStr = (after - before >= 0 ? "+" : "") + (after - before);
+        changes.push(name + ": " + before + " → " + after + " (" + dStr + ")");
+      });
+
+      // 通常問題の直近3問履歴を更新（連続出題を防止）
+      if (!currentQuestion.isSimilar) {
+        if (!Array.isArray(state.recentQuestionIds)) state.recentQuestionIds = [];
+        state.recentQuestionIds.push(currentQuestion.id);
+        if (state.recentQuestionIds.length > 3) {
+          state.recentQuestionIds.shift();
+        }
+      }
+
+      if (!isCorrect && currentQuestion.similarId) {
+        state.nextQueuedQuestionId = currentQuestion.similarId;
+      }
+
+      state.logs.push({
+        timestamp: new Date().toISOString(),
+        questionId: currentQuestion.id,
+        selected: chosen ? chosen.text : "(未解答・解説)",
+        errorTag: (!isCorrect && chosen && chosen.errorTag) ? chosen.errorTag : null,
+        isCorrect: isCorrect,
+        isGiveUp: isGiveUp,
+        elapsedSec: elapsedSec,
+        changes: changes
+      });
+      DataStore.save(state);
+
+      const banner = document.getElementById("resultBanner");
+      const errorTagBox = document.getElementById("errorTagBox");
+      if (isCorrect) {
+        banner.className = "px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border bg-green-50 text-green-800 border-green-200";
+        banner.textContent = "正解！（" + elapsedSec + "秒 / 目標 " + currentQuestion.targetTimeSec + "秒）";
+        errorTagBox.classList.add("hidden");
+      } else if (isGiveUp) {
+        banner.className = "px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border bg-amber-50 text-amber-900 border-amber-200";
+        banner.textContent = "解説と図を確認して、次の類題で解いてみよう";
+        errorTagBox.classList.add("hidden");
+      } else {
+        banner.className = "px-4 py-3.5 rounded-xl font-bold text-sm sm:text-base border bg-red-50 text-red-800 border-red-200";
+        banner.textContent = "不正解（" + elapsedSec + "秒）— 解説と図を確認しよう";
+        if (chosen && chosen.errorTag) {
+          errorTagBox.innerHTML = "<strong>選んだ「" + chosen.text + "」の落とし穴：</strong>" + chosen.errorTag;
+          errorTagBox.classList.remove("hidden");
+        } else {
+          errorTagBox.classList.add("hidden");
+        }
+      }
+
+      document.getElementById("levelDeltaNote").textContent = changes.join(" ／ ");
+      document.getElementById("correctAnswerText").textContent = currentQuestion.answer;
+      document.getElementById("explanationText").textContent = currentQuestion.explanation;
+      renderFigure(currentQuestion.explanationFigure);
+
+      const fastTrack = document.getElementById("fastTrackControls");
+      const expBox = document.getElementById("explanationBox");
+      if (isCorrect) {
+        fastTrack.classList.remove("hidden");
+        expBox.classList.add("hidden");
+        document.getElementById("nextBtn").textContent = "次の問題へ（Enter）";
+      } else {
+        fastTrack.classList.add("hidden");
+        expBox.classList.remove("hidden");
+        document.getElementById("nextBtn").textContent = currentQuestion.similarId
+          ? "類題に挑戦する"
+          : "次の問題へ";
+      }
+
+      document.querySelectorAll(".feedback-btn").forEach(function (b) {
+        b.classList.toggle("selected", b.dataset.fb === "just");
+      });
+
+      showView("resultView");
+    }
+
+    function toggleExplanationInFastMode() {
+      document.getElementById("explanationBox").classList.toggle("hidden");
+    }
+
+    function selectFeedback(fb) {
+      selectedFeedback = fb;
+      document.querySelectorAll(".feedback-btn").forEach(function (b) {
+        b.classList.toggle("selected", b.dataset.fb === fb);
+      });
+      if (state.logs.length > 0) {
+        state.logs[state.logs.length - 1].feeling = fb;
+        DataStore.save(state);
+      }
+    }
+
+    function toggleLogModal() {
+      const panel = document.getElementById("logPanel");
+      panel.classList.toggle("hidden");
+      if (!panel.classList.contains("hidden")) {
+        document.getElementById("logJsonText").textContent = JSON.stringify(state.logs.slice(-10), null, 2);
+      }
+    }
+
+    function openResetConfirm() {
+      document.getElementById("resetConfirmBox").classList.remove("hidden");
+    }
+
+    function closeResetConfirm() {
+      document.getElementById("resetConfirmBox").classList.add("hidden");
+    }
+
+    function confirmResetData() {
+      state = DataStore.reset();
+      showToast("データを初期化しました。", "info");
+      renderHome();
+    }
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !document.getElementById("resultView").classList.contains("hidden")) {
+        e.preventDefault();
+        goNextQuestion();
+      }
+    });
+
+    window.addEventListener("DOMContentLoaded", renderHome);
+  </script>
+</body>
+</html>
