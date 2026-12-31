@@ -308,10 +308,16 @@
           <div id="explanationLines" class="exp-lines"></div>
         </div>
 
+        <!-- 類題の選択プロンプト（不正解時のみ表示） -->
+        <div id="similarChoicePrompt" class="hidden p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1">
+          <div class="text-xs sm:text-sm font-bold text-blue-900">この問題の類題を解きますか？</div>
+          <div id="similarChoiceSub" class="text-[11px] sm:text-xs text-blue-800"></div>
+        </div>
+
         <!-- 次へボタン -->
         <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
-          <button type="button" id="retryUnitBtn" onclick="nextQuestion('sameUnit')" class="hidden w-full sm:w-auto py-3 px-5 rounded-xl font-semibold text-sm bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 transition">
-            同じ単元でもう1問
+          <button type="button" id="retrySimilarBtn" onclick="nextQuestion('similar')" class="hidden btn-primary flex-1 py-3 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
+            類題を解く
           </button>
           <button type="button" id="nextBtn" onclick="nextQuestion('normal')" class="btn-primary flex-1 py-3 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition">
             次の問題へ
@@ -626,7 +632,9 @@
         answered: false,
         lastWasCorrect: false,
         lastFast: false,
-        lastFeedback: null
+        lastFeedback: null,
+        lastMissedQ: null,
+        currentIsSimilar: false
       };
 
       document.getElementById("homeView").classList.add("hidden");
@@ -672,7 +680,84 @@
       document.getElementById("liveLevelBadge").textContent = `総合 ${DataStore.getOverallLevel()}`;
     }
 
+    function extractBaseTag(tag) {
+      return String(tag || "").split(/[（(：:]/)[0].trim();
+    }
+
+    function getCharBigrams(str) {
+      const cleaned = String(str || "").replace(/[\s　・、。，．（）()［］\[\]：:「」]/g, "").toLowerCase();
+      const set = new Set();
+      if (cleaned.length === 1) {
+        set.add(cleaned);
+        return set;
+      }
+      for (let i = 0; i < cleaned.length - 1; i++) {
+        set.add(cleaned.slice(i, i + 2));
+      }
+      return set;
+    }
+
+    function bigramOverlapRatio(a, b) {
+      const setA = getCharBigrams(a);
+      const setB = getCharBigrams(b);
+      if (setA.size === 0 || setB.size === 0) return 0;
+      let hit = 0;
+      setA.forEach(bg => { if (setB.has(bg)) hit += 1; });
+      return hit / Math.max(setA.size, setB.size);
+    }
+
+    function computeSimilarityScore(missedQ, cand) {
+      let score = 0;
+      const baseM = extractBaseTag(missedQ.tag);
+      const baseC = extractBaseTag(cand.tag);
+      if (missedQ.tag && cand.tag && missedQ.tag === cand.tag) score += 20;
+      if (baseM && baseC && baseM === baseC) score += 30;
+      else if (baseM && baseC && (baseM.includes(baseC) || baseC.includes(baseM)) && Math.min(baseM.length, baseC.length) >= 2) score += 12;
+
+      score += bigramOverlapRatio(missedQ.tag, cand.tag) * 25;
+      score += bigramOverlapRatio(missedQ.q, cand.q) * 8;
+
+      const lvDiff = Math.abs((cand.lv || 1) - (missedQ.lv || 1));
+      const dDiff = Math.abs((cand.d || 50) - (missedQ.d || 50));
+      score += Math.max(0, 12 - lvDiff * 4);
+      score += Math.max(0, 10 - dDiff / 4);
+      return score;
+    }
+
+    function findSimilarQuestion(missedQ) {
+      let pool = RAW_QUESTION_BANK.filter(q => q.u === missedQ.u && q.id !== missedQ.id);
+      if (pool.length === 0) {
+        pool = RAW_QUESTION_BANK.filter(q => q.id !== missedQ.id);
+      }
+
+      const notInSession = pool.filter(q => !session.sessionSolvedIds.has(q.id));
+      let candidates = notInSession.length > 0 ? notInSession : pool;
+
+      const cooled = candidates.filter(q => {
+        const last = DataStore.data.lastSeenSession[q.id];
+        return last === undefined || (DataStore.data.sessionCount - last) > COOLDOWN_SESSIONS;
+      });
+      if (cooled.length > 0) candidates = cooled;
+
+      const masteredSet = new Set(DataStore.data.masteredIds);
+      const unmastered = candidates.filter(q => !masteredSet.has(q.id));
+      if (unmastered.length > 0) candidates = unmastered;
+
+      const scored = candidates.map(q => ({
+        q,
+        score: computeSimilarityScore(missedQ, q)
+      }));
+      scored.sort((a, b) => b.score - a.score);
+
+      const bestScore = scored[0].score;
+      const nearBest = scored.filter(item => bestScore - item.score <= 2.5).slice(0, 3);
+      return nearBest[Math.floor(Math.random() * nearBest.length)].q;
+    }
+
     function pickQuestion(requestType) {
+      if (requestType === "similar" && session.lastMissedQ) {
+        return { question: findSimilarQuestion(session.lastMissedQ), isStretch: false, isSimilar: true };
+      }
       const filter = DataStore.data.unitFilter || "ALL";
       const track = DataStore.data.trackMode || "adaptive";
       const curUnit = session.currentQ ? session.currentQ.u : null;
@@ -726,7 +811,7 @@
 
       const topK = candidates.slice(0, Math.min(8, candidates.length));
       const chosen = topK[Math.floor(Math.random() * topK.length)];
-      return { question: chosen, isStretch };
+      return { question: chosen, isStretch, isSimilar: false };
     }
 
     function nextQuestion(requestType) {
@@ -735,19 +820,33 @@
         return;
       }
 
-      const { question, isStretch } = pickQuestion(requestType);
+      const { question, isStretch, isSimilar } = pickQuestion(requestType);
+      const prevMissed = session.lastMissedQ;
       session.currentQ = question;
       session.currentChoices = shuffle(question.c);
       session.qStartTime = Date.now();
       session.hintUsed = false;
       session.answered = false;
       session.lastFeedback = null;
+      session.currentIsSimilar = !!isSimilar;
 
       document.getElementById("qUnitBadge").textContent = question.u;
       document.getElementById("qLevelBadge").textContent = `Lv.${question.lv}`;
       document.getElementById("qIdBadge").textContent = question.id;
       document.getElementById("qMasteredBadge").classList.toggle("hidden", !DataStore.data.masteredIds.includes(question.id));
-      document.getElementById("qTypeBadge").classList.toggle("hidden", !isStretch);
+      const typeBadge = document.getElementById("qTypeBadge");
+      if (isSimilar) {
+        typeBadge.textContent = "類題に挑戦";
+        typeBadge.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800";
+        if (prevMissed) {
+          showToast(`「${prevMissed.tag || prevMissed.u}」の類題を出題しています`, "info");
+        }
+      } else if (isStretch) {
+        typeBadge.textContent = "少し難しめに挑戦";
+        typeBadge.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800";
+      } else {
+        typeBadge.className = "hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800";
+      }
       document.getElementById("qCountText").textContent = `第${session.solved + 1}問`;
       document.getElementById("questionTag").textContent = question.tag || "";
       document.getElementById("questionText").textContent = question.q;
@@ -775,7 +874,11 @@
       document.getElementById("hintCostNote").textContent = "";
       document.getElementById("choicesArea").classList.remove("hidden");
       document.getElementById("resultPanel").classList.add("hidden");
-      document.getElementById("retryUnitBtn").classList.add("hidden");
+      document.getElementById("similarChoicePrompt").classList.add("hidden");
+      document.getElementById("retrySimilarBtn").classList.add("hidden");
+      const nextBtn = document.getElementById("nextBtn");
+      nextBtn.textContent = "次の問題へ";
+      nextBtn.className = "btn-primary flex-1 py-3 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition";
       document.querySelectorAll(".feedback-btn").forEach(b => b.classList.remove("selected"));
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -848,7 +951,15 @@
       document.getElementById("resultPanel").classList.remove("hidden");
 
       const banner = document.getElementById("judgmentBanner");
+      const similarPrompt = document.getElementById("similarChoicePrompt");
+      const similarSub = document.getElementById("similarChoiceSub");
+      const retrySimilarBtn = document.getElementById("retrySimilarBtn");
+      const nextBtn = document.getElementById("nextBtn");
+
       if (isCorrect) {
+        if (session.currentIsSimilar) {
+          session.lastMissedQ = null;
+        }
         banner.className = "p-4 rounded-xl border bg-emerald-50 border-emerald-200 space-y-1.5";
         banner.innerHTML = `
           <div class="flex items-center justify-between flex-wrap gap-2">
@@ -857,7 +968,12 @@
           </div>
           <div class="text-xs sm:text-sm text-emerald-900">正答: <span class="math-text font-bold">${escapeHtml(q.a)}</span></div>
         `;
+        similarPrompt.classList.add("hidden");
+        retrySimilarBtn.classList.add("hidden");
+        nextBtn.textContent = "次の問題へ";
+        nextBtn.className = "btn-primary flex-1 py-3 px-5 rounded-xl font-semibold text-sm sm:text-base shadow-sm transition";
       } else {
+        session.lastMissedQ = q;
         banner.className = "p-4 rounded-xl border bg-rose-50 border-rose-200 space-y-1.5";
         banner.innerHTML = `
           <div class="flex items-center justify-between flex-wrap gap-2">
@@ -867,7 +983,11 @@
           <div class="text-xs sm:text-sm text-rose-900">あなたの解答: <span class="math-text font-bold">${escapeHtml(chosen.text)}</span> ／ 正答: <span class="math-text font-bold">${escapeHtml(q.a)}</span></div>
           ${chosen.errorTag ? `<div class="text-xs text-rose-800 pt-1">💡 ${escapeHtml(chosen.errorTag)}</div>` : ""}
         `;
-        document.getElementById("retryUnitBtn").classList.remove("hidden");
+        similarSub.textContent = `同じ「${q.u}」から「${q.tag || q.u}」に近い問題を出題します。スキップして次の問題に進むこともできます。`;
+        similarPrompt.classList.remove("hidden");
+        retrySimilarBtn.classList.remove("hidden");
+        nextBtn.textContent = "次の問題へ（スキップ）";
+        nextBtn.className = "flex-1 py-3 px-5 rounded-xl font-semibold text-sm sm:text-base bg-slate-100 hover:bg-slate-200 border border-slate-200 transition text-slate-700";
       }
 
       document.getElementById("explanationLines").innerHTML = buildLines(q.e);
